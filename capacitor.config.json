@@ -1,0 +1,9 @@
+{
+  "appId": "com.chientruong3d.rts",
+  "appName": "Chien Truong 3D",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true
+  }
+}

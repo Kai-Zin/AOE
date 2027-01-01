@@ -1,0 +1,640 @@
+(function (global) {
+  "use strict";
+
+  const Game = global.Game = global.Game || {};
+
+  const BuildingManager = {
+    buildings: [],
+    nextId: 1,
+    placingTypeId: null,
+    ghostGroup: null,
+    ghostValidMat: null,
+    ghostInvalidMat: null,
+    ghostIsValid: false,
+    ghostPos: { x: 0, z: 0 },
+
+    init: function () {
+      this.buildings = [];
+      this.nextId = 1;
+      this.placingTypeId = null;
+
+      this.ghostValidMat = new THREE.MeshBasicMaterial({
+        color: 0x52e078,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false
+      });
+      this.ghostInvalidMat = new THREE.MeshBasicMaterial({
+        color: 0xe8564a,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false
+      });
+    },
+
+    reset: function () {
+      const scene = Game.Engine.scene;
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b.mesh) scene.remove(b.mesh);
+        if (b.scaffoldMesh) scene.remove(b.scaffoldMesh);
+        if (b.selRing) scene.remove(b.selRing);
+      }
+      this.buildings = [];
+      this.nextId = 1;
+      this.cancelPlacement();
+      if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
+    },
+
+    startPlacement: function (typeId) {
+      const spec = Game.getBuildingSpec(typeId);
+      if (!spec || !spec.buildable) return;
+
+      if (!Game.EconomyManager.canAfford(spec.cost)) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast(
+          "Không đủ tài nguyên! Cần " + spec.cost.money + " Tiền" + (spec.cost.oil ? " và " + spec.cost.oil + " Dầu." : "."),
+          true
+        );
+        return;
+      }
+
+      // Hủy các chế độ đặt đơn vị / phân công tuyến khác
+      if (Game.UnitManager) Game.UnitManager.cancelSpecialModes();
+      this.cancelPlacement();
+
+      this.placingTypeId = typeId;
+      Game.Engine.canvas.classList.add("placing");
+
+      // Tạo mô hình xem trước trong suốt
+      const preview = Game.ModelFactory.createBuildingModel(typeId, "player");
+      preview.traverse(child => {
+        if (child.isMesh) {
+          child.material = this.ghostValidMat;
+          child.castShadow = false;
+          child.receiveShadow = false;
+        }
+      });
+
+      this.ghostGroup = preview;
+      this.ghostGroup.visible = false;
+      Game.Engine.scene.add(this.ghostGroup);
+
+      Game.HudController.showToast("Click trái để đặt " + spec.name + " (Chuột phải / ESC để hủy).", false);
+    },
+
+    cancelPlacement: function () {
+      this.placingTypeId = null;
+      if (this.ghostGroup) {
+        Game.Engine.scene.remove(this.ghostGroup);
+        this.ghostGroup = null;
+      }
+      if (Game.Engine && Game.Engine.canvas) {
+        Game.Engine.canvas.classList.remove("placing");
+      }
+    },
+
+    // Kiểm tra quy tắc đặt công trình (sông, núi dốc, cây lớn, vật cản, chồng lấn, khoảng cách tối thiểu)
+    validateSite: function (typeId, x, z) {
+      const spec = Game.getBuildingSpec(typeId);
+      if (!spec) return { ok: false, reason: "Loại công trình không hợp lệ." };
+
+      const CONFIG = Game.CONFIG;
+      const BCFG = CONFIG.BUILDING;
+      const MapData = Game.MapData;
+      const r = spec.radius;
+      const half = CONFIG.PLAYABLE_SIZE / 2 - r - 8;
+
+      if (Math.abs(x) > half || Math.abs(z) > half) {
+        return { ok: false, reason: "Ngoài phạm vi bản đồ hợp lệ." };
+      }
+
+      if (MapData.isOnBridge(x, z)) {
+        return { ok: false, reason: "Không thể xây dựng trên cầu." };
+      }
+
+      // Kiểm tra sông / nước
+      const rz = MapData.getRiverCenterZ(x);
+      const rw = MapData.getRiverHalfWidth(x);
+      if (Math.abs(z - rz) < rw + r + 5) {
+        return { ok: false, reason: "Không thể xây dựng trên sông hoặc sát mép nước." };
+      }
+
+      // Kiểm tra cao độ & độ dốc tại tâm + 8 điểm viền
+      const samples = [[x, z]];
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        samples.push([x + Math.cos(a) * r, z + Math.sin(a) * r]);
+      }
+
+      let minH = Infinity;
+      let maxH = -Infinity;
+      for (let i = 0; i < samples.length; i++) {
+        const sx = samples[i][0];
+        const sz = samples[i][1];
+        const h = MapData.getTerrainHeight(sx, sz);
+        const slope = MapData.getTerrainSlope(sx, sz);
+        if (h < CONFIG.WATER_LEVEL + 1.3) {
+          return { ok: false, reason: "Vị trí quá thấp / ngập nước." };
+        }
+        if (h > 10.5 || slope > 0.25) {
+          return { ok: false, reason: "Địa hình núi đá hoặc quá dốc." };
+        }
+        if (h < minH) minH = h;
+        if (h > maxH) maxH = h;
+      }
+      if (maxH - minH > 2.4) {
+        return { ok: false, reason: "Mặt đất không đủ bằng phẳng." };
+      }
+
+      // Kiểm tra rừng cây lớn
+      for (let i = 0; i < MapData.FOREST_POINTS.length; i++) {
+        const fp = MapData.FOREST_POINTS[i];
+        if (Math.hypot(x - fp.x, z - fp.z) < r + 2.5) {
+          return { ok: false, reason: "Khu vực có rừng cây lớn cản trở." };
+        }
+      }
+
+      // Kiểm tra công trình dân sự / đá lớn sẵn có
+      for (let i = 0; i < MapData.OBSTACLES.length; i++) {
+        const ob = MapData.OBSTACLES[i];
+        if (Math.abs(x - ob.x) < ob.hw + r + 3 && Math.abs(z - ob.z) < ob.hd + r + 3) {
+          return { ok: false, reason: "Bị cản bởi " + ob.label + "." };
+        }
+      }
+
+      // Kiểm tra khoảng cách tối thiểu với Nhà chính 2 phe
+      const mm = Game.MatchManager;
+      const spacing = BCFG.MIN_BUILDING_SPACING;
+      if (mm) {
+        if (mm.playerHQ && Math.hypot(x - mm.playerHQ.x, z - mm.playerHQ.z) < mm.playerHQ.radius + r + spacing) {
+          return { ok: false, reason: "Quá gần Nhà chính (cần giữ khoảng cách tối thiểu)." };
+        }
+        if (mm.enemyHQ && Math.hypot(x - mm.enemyHQ.x, z - mm.enemyHQ.z) < mm.enemyHQ.radius + r + spacing) {
+          return { ok: false, reason: "Vị trí chồng lấn với căn cứ đối phương." };
+        }
+        // Kiểm tra mỏ dầu
+        for (let i = 0; i < mm.oilFields.length; i++) {
+          const f = mm.oilFields[i];
+          if (Math.hypot(x - f.x, z - f.z) < f.radius + r + spacing) {
+            return { ok: false, reason: "Không thể xây đè lên Mỏ dầu." };
+          }
+        }
+      }
+
+      // Kiểm tra chồng lấn / khoảng cách tối thiểu với các công trình đã xây
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (Math.hypot(x - b.x, z - b.z) < b.spec.radius + r + spacing) {
+          return { ok: false, reason: "Quá gần " + b.spec.name + " khác." };
+        }
+      }
+
+      return { ok: true };
+    },
+
+    updatePreview: function (x, z) {
+      if (!this.placingTypeId || !this.ghostGroup) return;
+      this.ghostPos.x = x;
+      this.ghostPos.z = z;
+
+      const check = this.validateSite(this.placingTypeId, x, z);
+      this.ghostIsValid = check.ok;
+
+      const y = Math.max(Game.MapData.getTerrainHeight(x, z), Game.CONFIG.WATER_LEVEL);
+      this.ghostGroup.position.set(x, y, z);
+      this.ghostGroup.visible = true;
+
+      const mat = check.ok ? this.ghostValidMat : this.ghostInvalidMat;
+      this.ghostGroup.traverse(child => {
+        if (child.isMesh) child.material = mat;
+      });
+    },
+
+    // Đặt công trình mới (tiêu tốn Tiền & Vật liệu, tạo công trường và điều Công binh thi công)
+    confirmPlacement: function (x, z) {
+      if (!this.placingTypeId) return null;
+      const spec = Game.getBuildingSpec(this.placingTypeId);
+      if (!spec) return null;
+
+      const check = this.validateSite(this.placingTypeId, x, z);
+      if (!check.ok) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast(check.reason, true);
+        return null;
+      }
+
+      if (!Game.EconomyManager.canAfford(spec.cost)) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast("Không đủ Tiền hoặc Dầu để xây " + spec.name + "!", true);
+        return null;
+      }
+
+      // Thanh toán tài nguyên
+      Game.EconomyManager.spendResources(spec.cost);
+
+      const building = this.createBuildingInstance(this.placingTypeId, x, z, "player");
+      this.cancelPlacement();
+      Game.HudController.clearDockSelection();
+
+      // Tự động điều Công binh đang chọn (hoặc Công binh rảnh gần nhất) đến thi công
+      const assigned = this.dispatchEngineersToBuild(building);
+      Game.SoundManager.playPlace("ground");
+
+      if (assigned > 0) {
+        Game.HudController.showToast("Đã đặt " + spec.name + " — Điều " + assigned + " Công binh đến thi công.", false);
+      } else {
+        Game.HudController.showToast("Đã đặt " + spec.name + " — Hãy chọn Công binh và chuột phải vào công trường để xây.", false);
+      }
+
+      Game.UnitManager.setSelection([], null, null, building);
+      return building;
+    },
+
+    createBuildingInstance: function (typeId, x, z, faction) {
+      const spec = Game.getBuildingSpec(typeId);
+      const y = Game.MapData.getTerrainHeight(x, z);
+      const scene = Game.Engine.scene;
+
+      // Mô hình công trình chính (ban đầu thu nhỏ theo chiều cao để nổi dần lên theo tiến độ)
+      const mesh = Game.ModelFactory.createBuildingModel(typeId, faction);
+      mesh.position.set(x, y, z);
+      mesh.scale.set(1, 0.12, 1);
+      scene.add(mesh);
+
+      // Giàn giáo công trường (ẩn đi khi hoàn thành)
+      const scaffoldMesh = Game.ModelFactory.createConstructionScaffolding(spec.radius);
+      scaffoldMesh.position.set(x, y, z);
+      scene.add(scaffoldMesh);
+
+      // Vòng chọn công trình
+      const selRing = new THREE.Mesh(
+        new THREE.RingGeometry(spec.radius * 0.96, spec.radius * 1.12, 32),
+        new THREE.MeshBasicMaterial({ color: 0x8cd973, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+      );
+      selRing.rotation.x = -Math.PI / 2;
+      selRing.position.set(x, y + 0.35, z);
+      selRing.visible = false;
+      scene.add(selRing);
+
+      const b = {
+        id: "bld_" + (this.nextId++),
+        typeId: typeId,
+        name: spec.name,
+        faction: faction || "player",
+        spec: spec,
+        x: x,
+        y: y,
+        z: z,
+        radius: spec.radius,
+        hp: Math.max(100, Math.floor(spec.maxHp * 0.15)),
+        maxHp: spec.maxHp,
+        state: "pending", // pending (Chưa xây dựng) -> building (Đang thi công) -> completed (Hoàn thành)
+        status: "Chưa xây dựng (Chờ Công binh)",
+        progress: 0,      // 0..100
+        costPaid: { money: spec.cost.money || 0, oil: spec.cost.oil || 0 },
+        queue: [],
+        trainTimer: 0,
+        mesh: mesh,
+        scaffoldMesh: scaffoldMesh,
+        selRing: selRing
+      };
+
+      this.buildings.push(b);
+      if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
+      return b;
+    },
+
+    getBuildingById: function (id) {
+      for (let i = 0; i < this.buildings.length; i++) {
+        if (this.buildings[i].id === id) return this.buildings[i];
+      }
+      return null;
+    },
+
+    findBuildingAt: function (x, z) {
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (Math.hypot(x - b.x, z - b.z) <= b.radius + 3.5) {
+          return b;
+        }
+      }
+      return null;
+    },
+
+    // Điều động Công binh đang chọn hoặc Công binh rảnh gần nhất đến thi công
+    dispatchEngineersToBuild: function (building) {
+      let count = 0;
+      const selectedEngs = Game.UnitManager.selectedUnits.filter(u => u.typeId === "engineer" && u.faction === "player");
+      if (selectedEngs.length > 0) {
+        for (let i = 0; i < selectedEngs.length; i++) {
+          if (this.assignEngineerToBuilding(selectedEngs[i], building)) count++;
+        }
+        return count;
+      }
+
+      // Nếu không chọn công binh nào, tìm 1 công binh rảnh gần nhất
+      let best = null;
+      let bestDist = Infinity;
+      const units = Game.UnitManager.units;
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (u.faction === "player" && u.typeId === "engineer" && u.jobState === "idle") {
+          const d = Math.hypot(u.x - building.x, u.z - building.z);
+          if (d < bestDist) {
+            best = u;
+            bestDist = d;
+          }
+        }
+      }
+      if (best && this.assignEngineerToBuilding(best, building)) {
+        count = 1;
+      }
+      return count;
+    },
+
+    assignEngineerToBuilding: function (unit, building) {
+      if (!unit || unit.typeId !== "engineer" || !building) return false;
+      if (building.state === "completed") {
+        Game.HudController.showToast(building.name + " đã hoàn thành.", false);
+        return false;
+      }
+
+      // Hủy nhiệm vụ khai thác cũ nếu có
+      if (unit.assignedOilFieldId) {
+        Game.LogisticsManager.cancelEngineerTask(unit);
+      }
+
+      // Tìm điểm đứng thi công ở viền công trường
+      const angle = Math.atan2(unit.z - building.z, unit.x - building.x);
+      const standDist = building.radius + 3.5;
+      const tx = building.x + Math.cos(angle) * standDist;
+      const tz = building.z + Math.sin(angle) * standDist;
+
+      const path = Game.Navigation.findPath(unit.spec.moveClass, unit.x, unit.z, tx, tz);
+      if (!path) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast("Công binh không tìm được đường tới công trường!", true);
+        return false;
+      }
+
+      unit.assignedBuildingId = building.id;
+      unit.jobState = "moving_to_build";
+      unit.status = "Đang đến công trường (" + building.name + ")";
+      unit.path = path;
+      unit.moveTarget = path[0];
+      return true;
+    },
+
+    cancelEngineerBuildTask: function (unit) {
+      if (!unit) return;
+      unit.assignedBuildingId = null;
+      if (unit.jobState === "moving_to_build" || unit.jobState === "building") {
+        unit.jobState = "idle";
+        unit.status = "Đang chờ / Không có nhiệm vụ";
+      }
+    },
+
+    // Hủy công trình đang xây dựng -> hoàn lại một phần tài nguyên (75%)
+    cancelBuilding: function (building) {
+      if (!building || building.state === "completed") return;
+      const refundRate = Game.CONFIG.BUILDING.CANCEL_REFUND_RATIO;
+      const refMoney = Math.floor((building.costPaid.money || 0) * refundRate);
+      const refOil = Math.floor((building.costPaid.oil || 0) * refundRate);
+
+      Game.EconomyManager.addResource("money", refMoney);
+      Game.EconomyManager.addResource("oil", refOil);
+
+      this.removeBuildingInternal(building, false);
+      Game.HudController.showToast(
+        "Đã hủy " + building.name + " (Hoàn " + refMoney + " Tiền" + (refOil > 0 ? ", " + refOil + " Dầu" : "") + ").",
+        false
+      );
+    },
+
+    // Phá hủy công trình (KHÔNG hoàn lại tài nguyên; trừ sức chứa nếu là Kho hậu cần)
+    destroyBuilding: function (building) {
+      if (!building) return;
+      this.removeBuildingInternal(building, true);
+      Game.HudController.showToast(building.name + " đã bị phá hủy!", true);
+    },
+
+    removeBuildingInternal: function (building, isDestroyed) {
+      const scene = Game.Engine.scene;
+      if (building.mesh) scene.remove(building.mesh);
+      if (building.scaffoldMesh) scene.remove(building.scaffoldMesh);
+      if (building.selRing) scene.remove(building.selRing);
+
+      // Nếu là Kho hậu cần đã hoàn thành bị phá hủy -> trừ lại sức chứa kho
+      if (building.state === "completed" && building.spec.storageBonus) {
+        Game.EconomyManager.removeStorageBonus(building.spec.storageBonus);
+      }
+
+      // Giải phóng các Công binh đang xây công trình này
+      const units = Game.UnitManager.units;
+      for (let i = 0; i < units.length; i++) {
+        if (units[i].assignedBuildingId === building.id) {
+          this.cancelEngineerBuildTask(units[i]);
+          units[i].path = [];
+          units[i].moveTarget = null;
+        }
+      }
+
+      const idx = this.buildings.indexOf(building);
+      if (idx !== -1) this.buildings.splice(idx, 1);
+      if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
+
+      if (Game.UnitManager.selectedBuilding === building) {
+        Game.UnitManager.setSelection([], null, null, null);
+      }
+      void isDestroyed;
+    },
+
+    getBuildersForBuilding: function (buildingId) {
+      return Game.UnitManager.units.filter(
+        u => u.faction === "player" && u.typeId === "engineer" && u.assignedBuildingId === buildingId && u.jobState === "building"
+      );
+    },
+
+    hasCompletedBuilding: function (typeId, faction) {
+      const fac = faction || "player";
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b.faction === fac && b.typeId === typeId && b.state === "completed") return true;
+      }
+      return false;
+    },
+
+    // Trả về danh sách các đơn vị đã mở khóa (sẵn sàng cho G4)
+    getUnlockedUnitNames: function (faction) {
+      const fac = faction || "player";
+      const unlocked = {};
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b.faction === fac && b.state === "completed" && b.spec.unlocks) {
+          b.spec.unlocks.forEach(name => { unlocked[name] = true; });
+        }
+      }
+      return Object.keys(unlocked);
+    },
+
+    // Tuyển quân từ Nhà chính hoặc Công trình đã hoàn thành (G4)
+    recruitUnit: function (structure, unitTypeId) {
+      if (!structure) return false;
+      if (structure.state && structure.state !== "completed") {
+        Game.SoundManager.playError();
+        Game.HudController.showToast("Công trình chưa xây xong, chưa thể tuyển quân!", true);
+        return false;
+      }
+
+      const unitSpec = Game.getUnitSpec(unitTypeId);
+      if (!unitSpec) return false;
+
+      if (!Game.EconomyManager.canAfford(unitSpec.cost)) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast(
+          "Không đủ tài nguyên! Cần " + unitSpec.cost.money + " Tiền" + (unitSpec.cost.oil ? " và " + unitSpec.cost.oil + " Dầu." : "."),
+          true
+        );
+        return false;
+      }
+
+      Game.EconomyManager.spendResources(unitSpec.cost);
+      if (!structure.queue) structure.queue = [];
+      structure.queue.push({ typeId: unitTypeId, name: unitSpec.name, totalTime: unitSpec.trainTime || 8 });
+      if (structure.queue.length === 1) {
+        structure.trainTimer = unitSpec.trainTime || 8;
+      }
+
+      Game.SoundManager.playPlace("infantry");
+      Game.HudController.showToast("Đang tuyển: " + unitSpec.name + " (Hàng đợi: " + structure.queue.length + ")", false);
+      return true;
+    },
+
+    updateProductionQueue: function (structure, simDt) {
+      if (!structure || !structure.queue || structure.queue.length === 0) return;
+      structure.trainTimer -= simDt;
+      if (structure.trainTimer <= 0) {
+        const job = structure.queue.shift();
+        // Tìm điểm xuất quân hợp lệ xung quanh công trình
+        const spawnR = (structure.radius || 12) + 8;
+        let spawned = null;
+        for (let attempt = 0; attempt < 16; attempt++) {
+          const a = (attempt / 16) * Math.PI * 2 + Math.random() * 0.4;
+          const sx = structure.x + Math.cos(a) * spawnR;
+          const sz = structure.z + Math.sin(a) * spawnR;
+          const uSpec = Game.getUnitSpec(job.typeId);
+          if (uSpec && Game.Navigation.canMoveTo(uSpec.moveClass, sx, sz).ok) {
+            spawned = Game.UnitManager.spawnUnit(job.typeId, sx, sz, structure.faction || "player", true);
+            break;
+          }
+        }
+        if (!spawned) {
+          spawned = Game.UnitManager.spawnUnit(job.typeId, structure.x + spawnR, structure.z, structure.faction || "player", true);
+        }
+        if (spawned) {
+          Game.SoundManager.playPlace(spawned.spec.cat);
+          Game.HudController.showToast("Tuyển quân hoàn tất: " + spawned.spec.name + "!", false);
+        }
+        if (structure.queue.length > 0) {
+          structure.trainTimer = structure.queue[0].totalTime;
+        }
+      }
+    },
+
+    update: function (simDt) {
+      const BCFG = Game.CONFIG.BUILDING;
+      const units = Game.UnitManager.units;
+
+      // 1. Kiểm tra Công binh đã tới sát công trường chưa
+      for (let i = 0; i < units.length; i++) {
+        const u = units[i];
+        if (u.faction !== "player" || u.typeId !== "engineer") continue;
+        if (!u.assignedBuildingId) continue;
+
+        const b = this.getBuildingById(u.assignedBuildingId);
+        if (!b || b.state === "completed") {
+          this.cancelEngineerBuildTask(u);
+          continue;
+        }
+
+        const dist = Math.hypot(u.x - b.x, u.z - b.z);
+        if (u.jobState === "moving_to_build") {
+          if (dist <= b.radius + BCFG.ENGINEER_BUILD_MARGIN) {
+            u.path = [];
+            u.moveTarget = null;
+            u.jobState = "building";
+            u.status = "Đang thi công (" + b.name + ")";
+          }
+        } else if (u.jobState === "building") {
+          if (dist > b.radius + BCFG.ENGINEER_BUILD_MARGIN + 4) {
+            this.assignEngineerToBuilding(u, b);
+          }
+        }
+      }
+
+      // 1.5 Cập nhật hàng đợi tuyển quân cho Nhà chính & các Công trình đã hoàn thành (G4)
+      if (Game.MatchManager && Game.MatchManager.playerHQ) {
+        this.updateProductionQueue(Game.MatchManager.playerHQ, simDt);
+      }
+      for (let i = 0; i < this.buildings.length; i++) {
+        if (this.buildings[i].state === "completed") {
+          this.updateProductionQueue(this.buildings[i], simDt);
+        }
+      }
+
+      // 2. Cập nhật tiến độ thi công từng công trình với hiệu suất giảm dần theo số Công binh
+      const curve = BCFG.BUILD_EFFICIENCY_CURVE;
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b.state === "completed") continue;
+
+        const builders = this.getBuildersForBuilding(b.id);
+        const count = builders.length;
+
+        if (count === 0) {
+          if (b.progress > 0) {
+            b.state = "paused";
+            b.status = "Tạm dừng thi công (Thiếu Công binh)";
+          } else {
+            b.state = "pending";
+            b.status = "Chưa xây dựng (Chờ Công binh)";
+          }
+          continue;
+        }
+
+        b.state = "building";
+        const speedMult = curve[Math.min(count, curve.length) - 1];
+        const deltaPct = (simDt * speedMult / b.spec.buildTime) * 100;
+        b.progress = Math.min(100, b.progress + deltaPct);
+        b.status = "Đang thi công (" + Math.floor(b.progress) + "%)";
+
+        // Tăng dần chiều cao mô hình & HP theo tiến độ xây dựng
+        const scaleY = 0.12 + 0.88 * (b.progress / 100);
+        b.mesh.scale.set(1, scaleY, 1);
+        b.hp = Math.min(b.maxHp, Math.floor(b.maxHp * (0.15 + 0.85 * (b.progress / 100))));
+
+        if (b.progress >= 100) {
+          b.progress = 100;
+          b.state = "completed";
+          b.status = "Hoàn thành";
+          b.hp = b.maxHp;
+          b.mesh.scale.set(1, 1, 1);
+          if (b.scaffoldMesh) b.scaffoldMesh.visible = false;
+
+          // Áp dụng tăng sức chứa kho nếu là Kho hậu cần
+          if (b.spec.storageBonus) {
+            Game.EconomyManager.addStorageBonus(b.spec.storageBonus);
+          }
+
+          // Giải phóng Công binh sau khi xây xong
+          builders.forEach(eng => this.cancelEngineerBuildTask(eng));
+          Game.SoundManager.playPlace("air");
+          Game.HudController.showToast("Hoàn thành xây dựng: " + b.name + "!", false);
+        }
+      }
+    }
+  };
+
+  Game.BuildingManager = BuildingManager;
+})(window);

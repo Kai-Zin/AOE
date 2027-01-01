@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Chiến Trường 3D — RTS Quân Sự</title>
+  <script>
+    // Chỉ nạp manifest.json khi chạy trên web (http/https/GitHub Pages) để tránh lỗi CORS khi mở trực tiếp file://
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      var l = document.createElement("link");
+      l.rel = "manifest";
+      l.href = "./manifest.json";
+      document.head.appendChild(l);
+    }
+  </script>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="loader-title">CHIẾN TRƯỜNG 3D — TUYỂN QUÂN &amp; PHÁT TRIỂN (G4)</div>
+    <div class="loader-sub">Đang khởi tạo bản đồ, căn cứ, mỏ dầu, Fog of War và hệ thống hậu cần...</div>
+    <div class="loader-bar-wrap"><div class="loader-bar"></div></div>
+  </div>
+
+  
+  <!-- MENU CHÍNH -->
+  <div id="main-menu-overlay" class="game-overlay">
+    <div class="overlay-card">
+      <div class="overlay-badge">CHIẾN THUẬT THỜI GIAN THỰC 3D</div>
+      <h1 class="overlay-title">CHIẾN TRƯỜNG 3D</h1>
+      <p class="overlay-desc">Xây dựng căn cứ, khai thác dầu, lập tổ đội chiến thuật và phá hủy Nhà chính đối phương.</p>
+      <div class="overlay-buttons">
+        <button class="overlay-btn primary" id="btn-menu-start">Bắt đầu trận mới</button>
+        <button class="overlay-btn" id="btn-menu-guide">Hướng dẫn chơi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HƯỚNG DẪN CHƠI -->
+  <div id="guide-modal" class="game-overlay hidden">
+    <div class="overlay-card guide-card">
+      <h2 class="overlay-title" style="font-size:20px;">HƯỚNG DẪN CHƠI</h2>
+      <div class="guide-body">
+        <p><b>1. Di chuyển Camera:</b> Kéo chuột trái (hoặc 1 ngón trên điện thoại) để kéo bản đồ; cuộn chuột (hoặc 2 ngón) để zoom.</p>
+        <p><b>2. Chọn quân &amp; Tổ đội (1–9):</b> Chạm/Click để chọn 1 đơn vị. Giữ <b>Shift + kéo</b> hoặc bấm <b>Chế độ: Quét chọn</b> để chọn nhiều quân. Bấm <b>Lập đội → 1..9</b> (hoặc <b>Ctrl + 1..9</b>) để lưu đội.</p>
+        <p><b>3. Ra lệnh &amp; Fog of War:</b> Chỉ đi được tới vùng <b>đã trinh sát</b>. Chuột phải (hoặc chạm đất/mỏ/địch trên điện thoại) để di chuyển, khai thác dầu, xây dựng hoặc tấn công. Có thể ra lệnh trực tiếp trên Minimap (nút <b>Map: Lệnh</b>).</p>
+        <p><b>4. Địa hình &amp; Khắc chế:</b> Xe tăng và bộ binh qua sông bằng cầu; Xe lội nước đi được cả dưới nước; Máy bay bay tự do. Phòng không khắc chế Không quân; Tăng/Tên lửa mạnh trước Cơ giới.</p>
+        <p><b>5. Thắng / Thua:</b> Phá hủy Nhà chính đối phương để chiến thắng. Bảo vệ Nhà chính của bạn.</p>
+      </div>
+      <div class="overlay-buttons">
+        <button class="overlay-btn primary" id="btn-close-guide">Đã hiểu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENU TẠM DỪNG -->
+  <div id="pause-overlay" class="game-overlay hidden">
+    <div class="overlay-card">
+      <h2 class="overlay-title" style="font-size:22px;">TẠM DỪNG</h2>
+      <div class="overlay-buttons">
+        <button class="overlay-btn primary" id="btn-pause-resume">Tiếp tục</button>
+        <button class="overlay-btn" id="btn-pause-guide">Hướng dẫn</button>
+        <button class="overlay-btn" id="btn-pause-restart">Chơi lại</button>
+        <button class="overlay-btn danger" id="btn-pause-main">Về Menu chính</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MÀN HÌNH THẮNG / THUA -->
+  <div id="result-overlay" class="game-overlay hidden">
+    <div class="overlay-card">
+      <h2 class="overlay-title" id="result-title">CHIẾN THẮNG!</h2>
+      <p class="overlay-desc" id="result-desc">Nhà chính đối phương đã bị tiêu diệt.</p>
+      <div class="result-stats" id="result-stats"></div>
+      <div class="overlay-buttons">
+        <button class="overlay-btn primary" id="btn-result-replay">Chơi lại</button>
+        <button class="overlay-btn" id="btn-result-main">Về Menu chính</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="error-banner">
+    <h3 style="margin-bottom: 8px; color: #f09586;">Không tải được thư viện Three.js</h3>
+    <p style="font-size: 13.5px; line-height: 1.5; color: #e2d0cd;">
+      Vui lòng kiểm tra kết nối Internet để trình duyệt tải thư viện đồ họa 3D (Three.js), sau đó nhấn <b>F5</b> để tải lại trang.
+    </p>
+  </div>
+
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Thanh tổ đội RTS (1-9, hỗ trợ điện thoại & PC) -->
+  <div class="hud-panel squad-bar" id="squad-bar"></div>
+
+  <!-- Khung kéo chọn nhiều đơn vị RTS -->
+  <div id="selection-box" class="selection-box"></div>
+
+  <!-- Thông báo trạng thái / cảnh báo -->
+  <div id="toast-message" class="toast-message"></div>
+
+  <!-- Thanh điều khiển phía trên -->
+  <div class="top-bar">
+    <div class="hud-panel map-title-box">
+      <span class="badge-stage">RTS • G5</span>
+      <div>
+        <div class="map-name">Thung Lũng Sông Xanh</div>
+        <div class="map-sub" id="hq-status-bar">Nhà chính: 2000/2000 HP • Công binh: 4 • Xe dầu: 0</div>
+      </div>
+    </div>
+
+    <!-- Thanh tài nguyên kinh tế G2 -->
+    <div class="hud-panel resource-bar" id="resource-bar">
+      <div class="res-item" title="Tiền — dùng cho kinh tế, xây dựng và tuyển quân">
+        <span class="res-dot" style="background:#e0c35a;"></span>
+        <span class="res-label">Tiền:</span>
+        <span class="res-val" id="res-money">1000</span>
+      </div>
+      <div class="res-item" title="Dầu — nhiên liệu khai thác từ mỏ dầu">
+        <span class="res-dot" style="background:#d98638;"></span>
+        <span class="res-label">Dầu:</span>
+        <span class="res-val" id="res-oil">200</span>
+      </div>
+      <div class="res-item" title="Thu nhập tiền tự động từ Nhà chính & Kho hậu cần">
+        <span class="res-dot" style="background:#8cd17d;"></span>
+        <span class="res-label">Thu nhập:</span>
+        <span class="res-val" id="res-income">+8/s</span>
+      </div>
+    </div>
+
+    <div class="hud-panel time-controls">
+      <div class="sim-clock" id="sim-clock">00:00</div>
+      <button class="hud-btn" id="btn-pause" title="Phím tắt: Space">Tạm dừng</button>
+      <button class="hud-btn speed-btn" data-speed="0.5">0.5x</button>
+      <button class="hud-btn speed-btn active" data-speed="1">1x</button>
+      <button class="hud-btn speed-btn" data-speed="2">2x</button>
+      <button class="hud-btn speed-btn" data-speed="3">3x</button>
+    </div>
+
+    <div class="hud-panel right-tools">
+      <button class="hud-btn" id="btn-open-menu" title="Mở Menu Tạm dừng / Hướng dẫn">Menu</button>
+      <button class="hud-btn" id="btn-drag-mode" title="Chuyển giữa Kéo bản đồ và Quét chọn nhiều lính (Hoặc giữ Shift + Kéo chuột trái)">Chế độ: Kéo map</button>
+      <button class="hud-btn active" id="btn-new-match" title="Tạo trận mới với vị trí căn cứ và mỏ dầu ngẫu nhiên">Trận mới</button>
+      <button class="hud-btn" id="btn-focus-hq" title="Đưa camera về Nhà chính của bạn">Về Nhà chính</button>
+      <button class="hud-btn active" id="btn-sound">Âm thanh: Bật</button>
+      <button class="hud-btn active" id="btn-tactical">Lớp chiến thuật: Bật</button>
+      <button class="hud-btn" id="btn-quality">Đồ họa: Cao</button>
+      <div class="fps-box" id="fps-counter">60 FPS</div>
+    </div>
+  </div>
+
+  <!-- Bảng kiểm tra địa hình góc dưới trái -->
+  <div class="hud-panel terrain-inspector">
+    <div class="panel-header">
+      <span>Thông tin địa hình</span>
+      <span id="zoom-level">Zoom: 100%</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Tọa độ (X, Z):</span>
+      <span class="info-val" id="info-coord">0, 0</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Độ cao:</span>
+      <span class="info-val" id="info-elev">0.0 m</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Loại địa hình:</span>
+      <span class="info-val" id="info-type">Đồng bằng</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Di chuyển mặt đất:</span>
+      <span class="info-val status-ok" id="info-pass">Hợp lệ</span>
+    </div>
+    <div class="controls-hint">
+      • <b>1 ngón / Chuột trái kéo</b>: Di chuyển màn hình • <b>2 ngón / Cuộn chuột</b>: Zoom<br />
+      • <b>Chạm / Click</b>: Chọn quân, chạm đất/mỏ để ra lệnh • <b>Nút Chế độ</b>: Quét chọn nhóm<br />
+      • <b>Click trái</b>: Chọn đơn vị / Công trình • <b>Cuộn chuột</b>: Zoom
+    </div>
+  </div>
+
+  <!-- Bảng thông tin đơn vị / nhóm / nhà chính / mỏ dầu đang chọn -->
+  <div class="hud-panel unit-info-panel hidden" id="unit-info-panel">
+    <div class="panel-header">
+      <span id="ui-unit-name">Tên đơn vị</span>
+      <span class="unit-cat-tag" id="ui-unit-cat">Nhóm</span>
+    </div>
+    <!-- Thanh tiến độ trữ lượng dầu còn lại (chỉ hiện khi chọn Mỏ dầu) -->
+    <div class="oil-progress-wrap hidden" id="ui-oil-progress">
+      <div class="oil-progress-bar" id="ui-oil-progress-bar" style="width:100%;"></div>
+    </div>
+    <div class="unit-stats-grid" id="ui-stats-grid">
+      <div class="stat-item"><span class="info-label" id="ui-stat1-lbl">Máu (HP):</span><span class="info-val" id="ui-unit-hp">100/100</span></div>
+      <div class="stat-item"><span class="info-label" id="ui-stat2-lbl">Sức mạnh:</span><span class="info-val" id="ui-unit-atk">50</span></div>
+      <div class="stat-item"><span class="info-label" id="ui-stat3-lbl">Phòng thủ:</span><span class="info-val" id="ui-unit-def">40</span></div>
+      <div class="stat-item"><span class="info-label" id="ui-stat4-lbl">Tốc độ:</span><span class="info-val" id="ui-unit-spd">12</span></div>
+    </div>
+    <div class="info-row" style="margin-top:6px;">
+      <span class="info-label" id="ui-extra1-lbl">Di chuyển / Tầm nhìn:</span>
+      <span class="info-val" id="ui-unit-move">Bộ binh • 48m</span>
+    </div>
+    <div class="info-row hidden" id="ui-extra2-row">
+      <span class="info-label" id="ui-extra2-lbl">Đang chở / Tuyến:</span>
+      <span class="info-val" id="ui-extra2-val">0 / 40 dầu</span>
+    </div>
+    <div class="info-row">
+      <span class="info-label">Trạng thái:</span>
+      <span class="info-val status-ok" id="ui-unit-status">Sẵn sàng</span>
+    </div>
+    <!-- Khu vực tuyển quân cho Nhà chính & Công trình đã hoàn thành (G4) -->
+    <div class="recruit-section hidden" id="ui-recruit-section">
+      <div class="recruit-title" id="ui-recruit-title">Tuyển quân:</div>
+      <div class="recruit-grid" id="ui-recruit-grid"></div>
+      <div class="recruit-queue-info" id="ui-recruit-queue"></div>
+    </div>
+    <div class="unit-actions" id="ui-actions-row">
+      <button class="hud-btn" id="btn-unit-zoom">Zoom gần</button>
+      <button class="hud-btn action-launch hidden" id="btn-unit-action">Hành động</button>
+      <button class="hud-btn hidden" id="btn-unit-secondary">Hủy nhiệm vụ</button>
+      <button class="hud-btn action-danger" id="btn-unit-delete">Xóa</button>
+    </div>
+  </div>
+
+  <!-- Thanh kho test/debug G2 (chỉ dùng kiểm thử đơn vị khi G4 chưa có tuyển quân) -->
+  <div class="hud-panel unit-dock" id="unit-dock">
+    <div class="dock-header">
+      <div class="dock-tabs" id="dock-tabs">
+        <button class="dock-tab active" data-cat="build">Xây dựng (G3)</button>
+        <button class="dock-tab" data-cat="infantry">Bộ binh</button>
+        <button class="dock-tab" data-cat="logistics">Hậu cần</button>
+        <button class="dock-tab" data-cat="armor">Cơ giới</button>
+        <button class="dock-tab" data-cat="missile_aa">Tên lửa &amp; PK</button>
+        <button class="dock-tab" data-cat="strategic">Chiến lược</button>
+        <button class="dock-tab" data-cat="air">Không quân</button>
+      </div>
+      <div class="dock-tools">
+        <span class="unit-count-badge" id="unit-count-badge">Quân ta: 4 • Chọn: 0</span>
+        <button class="hud-btn" id="btn-debug-enemy" title="Tạo nhanh 1 nhóm quân địch gần tâm màn hình để test đánh nhau (Debug)">+ Test Địch</button>
+        <button class="hud-btn" id="btn-debug-truck" title="Tạo nhanh 1 Xe chở dầu gần Nhà chính để kiểm thử G2 (Debug)">+ Test Xe dầu</button>
+        <button class="hud-btn" id="btn-cancel-place" title="Hủy chế độ đặt thử / phân công">Hủy lệnh</button>
+        <button class="hud-btn" id="btn-toggle-dock">Thu gọn</button>
+      </div>
+    </div>
+    <div class="dock-cards" id="dock-cards"></div>
+  </div>
+
+  <!-- Minimap góc dưới phải -->
+  <div class="hud-panel minimap-container">
+    <div class="minimap-header">
+      <span>Bản đồ thu nhỏ</span>
+      <span>1440m × 1440m</span>
+    </div>
+    <canvas id="minimap-canvas" width="210" height="210"></canvas>
+    <div class="minimap-legend">
+      <span class="legend-item"><i class="dot" style="background:#4fa3d1"></i>Quân ta</span>
+      <span class="legend-item"><i class="dot" style="background:#d99a38"></i>Mỏ dầu</span>
+      <span class="legend-item"><i class="dot" style="background:#e8c55a"></i>Xe dầu</span>
+      <span class="legend-item"><i class="dot" style="background:#c45c4b"></i>Địch</span>
+    </div>
+  </div>
+
+  <!-- Thư viện Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <!-- Nạp các module theo đúng thứ tự phụ thuộc -->
+  <script src="./js/core/config.js"></script>
+  <script src="./js/core/engine.js"></script>
+  <script src="./js/audio/soundManager.js"></script>
+  <script src="./js/map/mapData.js"></script>
+  <script src="./js/map/terrainBuilder.js"></script>
+  <script src="./js/map/propsBuilder.js"></script>
+  <script src="./js/effects/effectsManager.js"></script>
+  <script src="./js/units/unitCatalog.js"></script>
+  <script src="./js/models/modelFactory.js"></script>
+  <script src="./js/rts/navigation.js"></script>
+  <script src="./js/rts/fogOfWar.js"></script>
+  <script src="./js/rts/economyManager.js"></script>
+  <script src="./js/rts/logisticsManager.js"></script>
+  <script src="./js/rts/buildingCatalog.js"></script>
+  <script src="./js/rts/buildingManager.js"></script>
+  <script src="./js/rts/combatManager.js"></script>
+  <script src="./js/rts/squadManager.js"></script>
+  <script src="./js/rts/matchManager.js"></script>
+  <script src="./js/camera/cameraController.js"></script>
+  <script src="./js/units/unitManager.js"></script>
+  <script src="./js/ai/aiController.js"></script>
+  <script src="./js/ui/minimap.js"></script>
+  <script src="./js/ui/hudController.js"></script>
+  <script src="./js/ui/menuController.js"></script>
+  <script src="./js/main.js"></script>
+</body>
+</html>

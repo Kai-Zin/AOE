@@ -1,0 +1,610 @@
+(function (global) {
+  "use strict";
+
+  const Game = global.Game = global.Game || {};
+
+  const HudController = {
+    raycaster: null,
+    mouseNDC: null,
+    hoverMarker: null,
+    elCoord: null,
+    elElev: null,
+    elType: null,
+    elPass: null,
+    elClock: null,
+    elFps: null,
+    elZoom: null,
+    btnPause: null,
+    activeCategory: "infantry",
+    toastTimer: null,
+    uiRefreshTimer: 0,
+
+    init: function () {
+      const scene = Game.Engine.scene;
+
+      this.raycaster = new THREE.Raycaster();
+      this.mouseNDC = new THREE.Vector2();
+
+      this.elCoord = document.getElementById("info-coord");
+      this.elElev  = document.getElementById("info-elev");
+      this.elType  = document.getElementById("info-type");
+      this.elPass  = document.getElementById("info-pass");
+      this.elClock = document.getElementById("sim-clock");
+      this.elFps   = document.getElementById("fps-counter");
+      this.elZoom  = document.getElementById("zoom-level");
+      this.btnPause = document.getElementById("btn-pause");
+
+      this.hoverMarker = new THREE.Mesh(
+        new THREE.RingGeometry(0.9, 1.35, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0xe6f0d0,
+          transparent: true,
+          opacity: 0.75,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        })
+      );
+      this.hoverMarker.rotation.x = -Math.PI / 2;
+      this.hoverMarker.visible = false;
+      scene.add(this.hoverMarker);
+
+      this.bindEvents();
+      this.renderUnitDock("build");
+      this.updateResourceBar();
+    },
+
+    updateResourceBar: function () {
+      const eco = Game.EconomyManager;
+      if (!eco) return;
+      const elM = document.getElementById("res-money");
+      const elO = document.getElementById("res-oil");
+      const elInc = document.getElementById("res-income");
+      if (elM) elM.textContent = eco.getAmount("money") + "/" + eco.getCap("money");
+      if (elO) elO.textContent = eco.getAmount("oil") + "/" + eco.getCap("oil");
+      if (elInc) elInc.textContent = "+" + eco.incomePerSec + "/s";
+    },
+
+    getUnitIconSVG: function (cat) {
+      const stroke = "#c8dbb3";
+      if (cat === "infantry") {
+        return '<svg width="46" height="26" viewBox="0 0 46 28"><circle cx="15" cy="9" r="3.5" fill="' + stroke + '"/><path d="M10 22 L15 13 L20 22" stroke="' + stroke + '" stroke-width="2" fill="none"/><circle cx="31" cy="9" r="3.5" fill="' + stroke + '"/><path d="M26 22 L31 13 L36 22" stroke="' + stroke + '" stroke-width="2" fill="none"/></svg>';
+      }
+      if (cat === "logistics") {
+        return '<svg width="46" height="26" viewBox="0 0 46 28"><rect x="6" y="10" width="22" height="10" rx="4" fill="#c9a86b"/><rect x="29" y="12" width="10" height="8" rx="1" fill="' + stroke + '"/></svg>';
+      }
+      if (cat === "armor") {
+        return '<svg width="46" height="26" viewBox="0 0 46 28"><rect x="7" y="13" width="28" height="8" rx="2" fill="' + stroke + '"/><rect x="14" y="7" width="13" height="6" rx="1" fill="#8ca374"/><line x1="27" y1="10" x2="41" y2="10" stroke="' + stroke + '" stroke-width="2.4"/></svg>';
+      }
+      if (cat === "air") {
+        return '<svg width="46" height="26" viewBox="0 0 46 28"><path d="M23 3 L27 12 L42 16 L42 19 L27 17 L26 24 L31 26 L15 26 L20 24 L19 17 L4 19 L4 16 L19 12 Z" fill="' + stroke + '"/></svg>';
+      }
+      if (cat === "strategic") {
+        return '<svg width="46" height="26" viewBox="0 0 46 28"><rect x="5" y="18" width="32" height="6" rx="1" fill="#8ca374"/><rect x="19" y="4" width="8" height="16" rx="2" fill="' + stroke + '"/><polygon points="19,5 23,0 27,5" fill="#e07663"/></svg>';
+      }
+      return '<svg width="46" height="26" viewBox="0 0 46 28"><rect x="6" y="16" width="26" height="7" rx="1" fill="#8ca374"/><line x1="12" y1="17" x2="36" y2="6" stroke="' + stroke + '" stroke-width="4"/></svg>';
+    },
+
+    renderUnitDock: function (category) {
+      this.activeCategory = category;
+      const container = document.getElementById("dock-cards");
+      container.innerHTML = "";
+
+      // Tab Xây dựng căn cứ (G3)
+      if (category === "build") {
+        const bList = Game.BUILDING_CATALOG.filter(b => b.buildable);
+        bList.forEach(b => {
+          const card = document.createElement("div");
+          card.className = "unit-card" + (Game.BuildingManager && Game.BuildingManager.placingTypeId === b.id ? " selected" : "");
+          card.innerHTML =
+            '<div class="unit-card-icon"><svg width="44" height="24" viewBox="0 0 44 24"><rect x="6" y="8" width="32" height="14" rx="2" fill="#7d9468"/><rect x="14" y="3" width="16" height="6" rx="1" fill="#b7d49c"/></svg></div>' +
+            '<div class="unit-card-name">' + b.name + '</div>' +
+            '<div class="unit-card-sub">' + b.cost.money + ' Tiền' + (b.cost.oil ? ' • ' + b.cost.oil + ' Dầu' : '') + '</div>';
+          card.addEventListener("click", () => {
+            if (Game.BuildingManager.placingTypeId === b.id) {
+              Game.BuildingManager.cancelPlacement();
+              card.classList.remove("selected");
+            } else {
+              document.querySelectorAll(".unit-card").forEach(c => c.classList.remove("selected"));
+              card.classList.add("selected");
+              Game.BuildingManager.startPlacement(b.id);
+            }
+          });
+          container.appendChild(card);
+        });
+        return;
+      }
+
+      const list = Game.UNIT_CATALOG.filter(u => u.cat === category);
+      list.forEach(u => {
+        const card = document.createElement("div");
+        card.className = "unit-card" + (Game.UnitManager.placingTypeId === u.id ? " selected" : "");
+        card.dataset.id = u.id;
+        card.innerHTML =
+          '<div class="unit-card-icon">' + this.getUnitIconSVG(u.cat) + '</div>' +
+          '<div class="unit-card-name">' + u.name + '</div>' +
+          '<div class="unit-card-sub">Tầm nhìn ' + u.vision + 'm</div>';
+
+        card.addEventListener("click", () => {
+          if (Game.UnitManager.placingTypeId === u.id) {
+            Game.UnitManager.setPlacingType(null);
+            card.classList.remove("selected");
+          } else {
+            Game.UnitManager.setPlacingType(u.id);
+            document.querySelectorAll(".unit-card").forEach(c => c.classList.remove("selected"));
+            card.classList.add("selected");
+            this.showToast("Click trái lên bản đồ để đặt thử: " + u.name + " (Chuột phải để hủy)", false);
+          }
+        });
+        container.appendChild(card);
+      });
+    },
+
+    clearDockSelection: function () {
+      document.querySelectorAll(".unit-card").forEach(c => c.classList.remove("selected"));
+    },
+
+    updateHQBar: function () {
+      const el = document.getElementById("hq-status-bar");
+      const mm = Game.MatchManager;
+      if (!el || !mm || !mm.playerHQ) return;
+      const engCount = Game.UnitManager.units.filter(u => u.typeId === "engineer" && u.faction === "player").length;
+      const truckCount = Game.UnitManager.units.filter(u => u.typeId === "oil_truck" && u.faction === "player").length;
+      el.textContent = "Nhà chính: " + mm.playerHQ.hp + "/" + mm.playerHQ.maxHp + " HP • Công binh: " + engCount + " • Xe dầu: " + truckCount;
+    },
+
+    tickLivePanel: function (dt) {
+      this.uiRefreshTimer += dt;
+      if (this.uiRefreshTimer < 0.25) return;
+      this.uiRefreshTimer = 0;
+
+      const um = Game.UnitManager;
+      if (um.selectedUnits.length > 0 || um.selectedHQ || um.selectedOilField || um.selectedBuilding) {
+        this.updateSelectionUI(um.selectedUnits, um.selectedHQ, um.selectedOilField, um.selectedBuilding);
+      }
+    },
+
+    updateSelectionUI: function (selectedUnits, selectedHQ, selectedOilField, selectedBuilding) {
+      const totalPlayer = Game.UnitManager.units.filter(u => u.faction === "player").length;
+      const badge = document.getElementById("unit-count-badge");
+      if (badge) {
+        badge.textContent = "Quân ta: " + totalPlayer + " • Chọn: " + selectedUnits.length;
+      }
+      this.updateHQBar();
+
+      const panel = document.getElementById("unit-info-panel");
+      const btnAction = document.getElementById("btn-unit-action");
+      const btnSecondary = document.getElementById("btn-unit-secondary");
+      const btnDelete = document.getElementById("btn-unit-delete");
+      const statsGrid = document.getElementById("ui-stats-grid");
+      const extra2Row = document.getElementById("ui-extra2-row");
+      const oilProgWrap = document.getElementById("ui-oil-progress");
+      const oilProgBar = document.getElementById("ui-oil-progress-bar");
+      const recruitSec = document.getElementById("ui-recruit-section");
+      if (recruitSec) recruitSec.classList.add("hidden");
+
+      const setLabels = (l1, l2, l3, l4, e1) => {
+        document.getElementById("ui-stat1-lbl").textContent = l1;
+        document.getElementById("ui-stat2-lbl").textContent = l2;
+        document.getElementById("ui-stat3-lbl").textContent = l3;
+        document.getElementById("ui-stat4-lbl").textContent = l4;
+        document.getElementById("ui-extra1-lbl").textContent = e1;
+      };
+
+      // 0. Đang chọn CÔNG TRÌNH CĂN CỨ (G3)
+      if (selectedBuilding) {
+        const b = selectedBuilding;
+        const builders = Game.BuildingManager.getBuildersForBuilding(b.id).length;
+
+        panel.classList.remove("hidden");
+        statsGrid.style.display = "grid";
+        extra2Row.classList.remove("hidden");
+        if (oilProgWrap) oilProgWrap.classList.remove("hidden");
+        if (oilProgBar) oilProgBar.style.width = b.progress.toFixed(1) + "%";
+
+        setLabels("Máu (HP):", "Tiến độ:", "Công binh:", "Tầm nhìn:", "Chức năng:");
+
+        document.getElementById("ui-unit-name").textContent = b.name;
+        document.getElementById("ui-unit-cat").textContent = b.state === "completed" ? "Đã hoàn thành" : "Đang xây dựng";
+        document.getElementById("ui-unit-hp").textContent = b.hp + "/" + b.maxHp;
+        document.getElementById("ui-unit-atk").textContent = Math.floor(b.progress) + "%";
+        document.getElementById("ui-unit-def").textContent = builders;
+        document.getElementById("ui-unit-spd").textContent = b.spec.vision + "m";
+        document.getElementById("ui-unit-move").textContent = b.spec.role;
+        document.getElementById("ui-extra2-lbl").textContent = "Tuyển quân:";
+        document.getElementById("ui-extra2-val").textContent = (b.spec.recruits && b.spec.recruits.length > 0) ? b.spec.recruits.length + " loại quân" : "Hỗ trợ căn cứ";
+        if (b.state === "completed") this.renderRecruitButtons(b);
+        document.getElementById("ui-unit-status").textContent = b.status;
+
+        btnAction.classList.add("hidden");
+        if (b.state !== "completed") {
+          btnSecondary.classList.remove("hidden");
+          btnSecondary.textContent = "Hủy (Hoàn 75%)";
+          btnDelete.classList.add("hidden");
+        } else {
+          btnSecondary.classList.add("hidden");
+          btnDelete.classList.remove("hidden");
+        }
+        return;
+      }
+
+      // 1. Đang chọn MỎ DẦU (G2.1: đầy đủ trữ lượng, sản lượng thực tế/s, kho chờ, thanh tiến độ)
+      if (selectedOilField) {
+        const f = selectedOilField;
+        const engs = Game.LogisticsManager.getAssignedEngineers(f.id).length;
+        const trucks = Game.LogisticsManager.getAssignedTrucks(f.id).length;
+        const pct = Math.max(0, Math.min(100, (f.remaining / f.totalReserve) * 100));
+
+        panel.classList.remove("hidden");
+        statsGrid.style.display = "grid";
+        extra2Row.classList.remove("hidden");
+        if (oilProgWrap) oilProgWrap.classList.remove("hidden");
+        if (oilProgBar) oilProgBar.style.width = pct.toFixed(1) + "%";
+
+        setLabels("Còn lại:", "Đã khai thác:", "Kho chờ:", "Sản lượng:", "Nhân lực mỏ:");
+
+        document.getElementById("ui-unit-name").textContent = f.name;
+        document.getElementById("ui-unit-cat").textContent = "Tối đa " + f.maxRate + "/s";
+        document.getElementById("ui-unit-hp").textContent = Math.floor(f.remaining) + "/" + f.totalReserve;
+        document.getElementById("ui-unit-atk").textContent = Math.floor(f.extracted);
+        document.getElementById("ui-unit-def").textContent = Math.floor(f.waitingOil) + "/" + Game.CONFIG.ECONOMY.OIL_FIELD_MAX_WAITING;
+        document.getElementById("ui-unit-spd").textContent = f.currentRate.toFixed(1) + "/s";
+        document.getElementById("ui-unit-move").textContent = engs + " Công binh • " + trucks + " Xe dầu";
+        document.getElementById("ui-extra2-lbl").textContent = "Chế độ vận chuyển:";
+        document.getElementById("ui-extra2-val").textContent = trucks > 0 ? "Tự động (Xe chở dầu)" : "Thủ công (Công binh)";
+        document.getElementById("ui-unit-status").textContent = f.status;
+
+        btnAction.classList.add("hidden");
+        btnSecondary.classList.add("hidden");
+        btnDelete.classList.add("hidden");
+        return;
+      }
+
+      if (oilProgWrap) oilProgWrap.classList.add("hidden");
+
+      // 2. Đang chọn NHÀ CHÍNH
+      if (selectedHQ) {
+        panel.classList.remove("hidden");
+        statsGrid.style.display = "grid";
+        extra2Row.classList.add("hidden");
+        setLabels("Máu (HP):", "Sức mạnh:", "Phòng thủ:", "Tốc độ:", "Di chuyển / Tầm nhìn:");
+
+        document.getElementById("ui-unit-name").textContent = selectedHQ.name;
+        document.getElementById("ui-unit-cat").textContent = "Công trình chính";
+        document.getElementById("ui-unit-hp").textContent = selectedHQ.hp + "/" + selectedHQ.maxHp;
+        document.getElementById("ui-unit-atk").textContent = "0";
+        document.getElementById("ui-unit-def").textContent = "100";
+        document.getElementById("ui-unit-spd").textContent = "0";
+        document.getElementById("ui-unit-move").textContent = "Cố định • " + Game.CONFIG.RTS.HQ_VISION_RADIUS + "m";
+        document.getElementById("ui-unit-status").textContent = "Tiếp nhận tài nguyên (+8 Tiền/s)";
+        this.renderRecruitButtons(selectedHQ);
+
+        btnAction.classList.add("hidden");
+        btnSecondary.classList.add("hidden");
+        btnDelete.classList.add("hidden");
+        return;
+      }
+
+      if (!selectedUnits || selectedUnits.length === 0) {
+        panel.classList.add("hidden");
+        return;
+      }
+
+      panel.classList.remove("hidden");
+      btnDelete.classList.remove("hidden");
+      setLabels("Máu (HP):", "Sức mạnh:", "Phòng thủ:", "Tốc độ:", "Di chuyển / Tầm nhìn:");
+
+      // 3. Đang chọn 1 ĐƠN VỊ
+      if (selectedUnits.length === 1) {
+        const unit = selectedUnits[0];
+        statsGrid.style.display = "grid";
+        document.getElementById("ui-unit-name").textContent = unit.spec.name;
+        document.getElementById("ui-unit-cat").textContent = Game.UNIT_CATEGORIES[unit.spec.cat] || unit.spec.cat;
+        document.getElementById("ui-unit-hp").textContent = unit.hp + "/" + unit.maxHp;
+        document.getElementById("ui-unit-atk").textContent = unit.spec.atk;
+        document.getElementById("ui-unit-def").textContent = unit.spec.def;
+        document.getElementById("ui-unit-spd").textContent = unit.spec.spd;
+        document.getElementById("ui-unit-move").textContent = (Game.MOVE_CLASS_LABELS[unit.spec.moveClass] || "") + " • " + unit.spec.vision + "m";
+        document.getElementById("ui-unit-status").textContent = unit.status;
+
+        if (unit.typeId === "engineer") {
+          const field = Game.LogisticsManager.getOilFieldById(unit.assignedOilFieldId);
+          extra2Row.classList.remove("hidden");
+          document.getElementById("ui-extra2-lbl").textContent = "Dầu mang / Mỏ:";
+          document.getElementById("ui-extra2-val").textContent =
+            Math.floor(unit.carryingOil) + "/" + Game.CONFIG.ECONOMY.ENGINEER_CARRY_CAPACITY +
+            " • " + (field ? field.name : "Chưa có");
+
+          btnAction.classList.remove("hidden");
+          btnAction.textContent = "Khai thác dầu";
+          if (unit.assignedOilFieldId) {
+            btnSecondary.classList.remove("hidden");
+            btnSecondary.textContent = "Hủy nhiệm vụ";
+          } else {
+            btnSecondary.classList.add("hidden");
+          }
+          return;
+        }
+
+        if (unit.typeId === "oil_truck") {
+          const field = Game.LogisticsManager.getOilFieldById(unit.assignedOilFieldId);
+          extra2Row.classList.remove("hidden");
+          document.getElementById("ui-extra2-lbl").textContent = "Dầu chở / Tuyến:";
+          document.getElementById("ui-extra2-val").textContent =
+            Math.floor(unit.carryingOil) + "/" + Game.CONFIG.ECONOMY.TRUCK_CARRY_CAPACITY +
+            " • " + (field ? field.name : "Chưa phân công");
+
+          btnAction.classList.remove("hidden");
+          btnAction.textContent = field ? "Đổi tuyến" : "Phân công tuyến";
+          if (field) {
+            btnSecondary.classList.remove("hidden");
+            btnSecondary.textContent = "Hủy tuyến";
+          } else {
+            btnSecondary.classList.add("hidden");
+          }
+          return;
+        }
+
+        extra2Row.classList.add("hidden");
+        btnSecondary.classList.add("hidden");
+        if (unit.spec.action) {
+          btnAction.classList.remove("hidden");
+          const act = unit.spec.action;
+          if (act === "icbm") btnAction.textContent = "Phóng ICBM";
+          else if (act === "drop_bomb") btnAction.textContent = "Thả bom";
+          else if (act === "intercept") btnAction.textContent = "Đánh chặn";
+          else if (act === "missile") btnAction.textContent = "Phóng tên lửa";
+          else btnAction.textContent = "Bắn thử";
+        } else {
+          btnAction.classList.add("hidden");
+        }
+      } else {
+        statsGrid.style.display = "none";
+        extra2Row.classList.add("hidden");
+        btnAction.classList.add("hidden");
+        btnSecondary.classList.add("hidden");
+        document.getElementById("ui-unit-name").textContent = "Đội hình (" + selectedUnits.length + " đơn vị)";
+        document.getElementById("ui-unit-cat").textContent = "Nhóm quân";
+        document.getElementById("ui-unit-move").textContent = "Chuột phải vào đất/mỏ để ra lệnh";
+        document.getElementById("ui-unit-status").textContent = "Sẵn sàng nhận lệnh";
+      }
+    },
+
+    // Hiển thị các nút tuyển quân khi chọn Nhà chính hoặc Công trình đã hoàn thành (G4)
+    renderRecruitButtons: function (structure) {
+      const sec = document.getElementById("ui-recruit-section");
+      const grid = document.getElementById("ui-recruit-grid");
+      const qInfo = document.getElementById("ui-recruit-queue");
+      if (!sec || !grid || !structure || !structure.spec || !structure.spec.recruits || structure.spec.recruits.length === 0) {
+        if (sec) sec.classList.add("hidden");
+        return;
+      }
+
+      sec.classList.remove("hidden");
+      grid.innerHTML = "";
+
+      structure.spec.recruits.forEach(uid => {
+        const uspec = Game.getUnitSpec(uid);
+        if (!uspec) return;
+        const btn = document.createElement("button");
+        btn.className = "recruit-btn";
+        btn.innerHTML =
+          '<span>+ ' + uspec.name + '</span>' +
+          '<span class="recruit-cost">' + uspec.cost.money + 'T' + (uspec.cost.oil ? ' • ' + uspec.cost.oil + 'D' : '') + '</span>';
+        btn.addEventListener("click", () => {
+          Game.BuildingManager.recruitUnit(structure, uid);
+        });
+        grid.appendChild(btn);
+      });
+
+      if (qInfo) {
+        if (structure.queue && structure.queue.length > 0) {
+          const cur = structure.queue[0];
+          qInfo.textContent = "Đang tuyển: " + cur.name + " (" + Math.max(0, structure.trainTimer).toFixed(1) + "s) • Hàng đợi: " + structure.queue.length;
+        } else {
+          qInfo.textContent = "";
+        }
+      }
+    },
+
+    showToast: function (msg, isError) {
+      const el = document.getElementById("toast-message");
+      el.textContent = msg;
+      el.className = "toast-message show" + (isError ? " error" : "");
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => {
+        el.classList.remove("show");
+      }, 2800);
+    },
+
+    bindEvents: function () {
+      const SimState = Game.SimState;
+      const speedButtons = document.querySelectorAll(".speed-btn");
+      const btnTactical = document.getElementById("btn-tactical");
+      const btnFocusHQ = document.getElementById("btn-focus-hq");
+      const btnQuality = document.getElementById("btn-quality");
+      const btnSound = document.getElementById("btn-sound");
+      const btnNewMatch = document.getElementById("btn-new-match");
+      const btnDebugTruck = document.getElementById("btn-debug-truck");
+      const btnDragMode = document.getElementById("btn-drag-mode");
+      if (btnDragMode) {
+        btnDragMode.addEventListener("click", () => {
+          SimState.boxSelectMode = !SimState.boxSelectMode;
+          btnDragMode.textContent = SimState.boxSelectMode ? "Chế độ: Quét chọn" : "Chế độ: Kéo map";
+          btnDragMode.classList.toggle("active", SimState.boxSelectMode);
+        });
+      }
+
+      this.btnPause.addEventListener("click", () => this.togglePause());
+
+      speedButtons.forEach(btn => {
+        btn.addEventListener("click", () => {
+          SimState.speed = parseFloat(btn.dataset.speed);
+          speedButtons.forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          if (SimState.paused) this.togglePause();
+        });
+      });
+
+      if (btnNewMatch) {
+        btnNewMatch.addEventListener("click", () => Game.MatchManager.startNewMatch());
+      }
+
+      if (btnFocusHQ) {
+        btnFocusHQ.addEventListener("click", () => Game.CameraController.reset());
+      }
+
+      const btnDebugEnemy = document.getElementById("btn-debug-enemy");
+      if (btnDebugEnemy) {
+        btnDebugEnemy.addEventListener("click", () => {
+          const cx = Game.CameraController.target.x;
+          const cz = Game.CameraController.target.z;
+          Game.UnitManager.spawnUnit("infantry", cx - 10, cz - 10, "enemy", true);
+          Game.UnitManager.spawnUnit("tank", cx + 10, cz - 10, "enemy", true);
+          Game.UnitManager.spawnUnit("helicopter", cx, cz - 18, "enemy", true);
+          Game.FogOfWar.update(999);
+          this.showToast("Đã tạo 3 đơn vị địch gần tâm màn hình để test chiến đấu!", false);
+        });
+      }
+
+      if (btnDebugTruck) {
+        btnDebugTruck.addEventListener("click", () => {
+          const hq = Game.MatchManager.playerHQ;
+          if (!hq) return;
+          const angle = Math.random() * Math.PI * 2;
+          const tx = hq.x + Math.cos(angle) * 20;
+          const tz = hq.z + Math.sin(angle) * 20;
+          Game.UnitManager.spawnUnit("oil_truck", tx, tz, "player", false);
+        });
+      }
+
+      btnSound.addEventListener("click", () => {
+        const next = !Game.SoundManager.enabled;
+        Game.SoundManager.setEnabled(next);
+        btnSound.textContent = "Âm thanh: " + (next ? "Bật" : "Tắt");
+        btnSound.classList.toggle("active", next);
+      });
+
+      btnTactical.addEventListener("click", () => {
+        SimState.showTactical = !SimState.showTactical;
+        Game.TerrainBuilder.setTacticalVisible(SimState.showTactical);
+        btnTactical.textContent = "Lớp chiến thuật: " + (SimState.showTactical ? "Bật" : "Tắt");
+        btnTactical.classList.toggle("active", SimState.showTactical);
+      });
+
+      btnQuality.addEventListener("click", () => {
+        SimState.highQuality = !SimState.highQuality;
+        btnQuality.textContent = "Đồ họa: " + (SimState.highQuality ? "Cao" : "Trung bình");
+        Game.Engine.setQuality(SimState.highQuality);
+      });
+
+      document.querySelectorAll(".dock-tab").forEach(tab => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".dock-tab").forEach(t => t.classList.remove("active"));
+          tab.classList.add("active");
+          this.renderUnitDock(tab.dataset.cat);
+        });
+      });
+
+      document.getElementById("btn-cancel-place").addEventListener("click", () => {
+        Game.UnitManager.cancelSpecialModes();
+        if (Game.BuildingManager) Game.BuildingManager.cancelPlacement();
+        this.clearDockSelection();
+      });
+
+      const btnToggleDock = document.getElementById("btn-toggle-dock");
+      btnToggleDock.addEventListener("click", () => {
+        const dock = document.getElementById("unit-dock");
+        const collapsed = dock.classList.toggle("collapsed");
+        btnToggleDock.textContent = collapsed ? "Mở bảng xây" : "Thu gọn";
+      });
+
+      document.getElementById("btn-unit-zoom").addEventListener("click", () => Game.UnitManager.zoomToSelected());
+      document.getElementById("btn-unit-action").addEventListener("click", () => Game.UnitManager.triggerSelectedAction());
+      document.getElementById("btn-unit-secondary").addEventListener("click", () => {
+        if (Game.UnitManager.selectedBuilding) {
+          Game.BuildingManager.cancelBuilding(Game.UnitManager.selectedBuilding);
+        } else {
+          Game.UnitManager.triggerSecondaryAction();
+        }
+      });
+      document.getElementById("btn-unit-delete").addEventListener("click", () => Game.UnitManager.deleteSelectedUnits());
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          this.togglePause();
+        } else if (e.code === "Escape") {
+          Game.UnitManager.cancelSpecialModes();
+          this.clearDockSelection();
+        }
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        this.updateTerrainHover(e.clientX, e.clientY);
+      });
+    },
+
+    togglePause: function () {
+      const SimState = Game.SimState;
+      SimState.paused = !SimState.paused;
+      this.btnPause.textContent = SimState.paused ? "Tiếp tục" : "Tạm dừng";
+      this.btnPause.classList.toggle("paused", SimState.paused);
+    },
+
+    updateTerrainHover: function (clientX, clientY) {
+      const terrainMesh = Game.TerrainBuilder.terrainMesh;
+      if (!terrainMesh) return;
+
+      this.mouseNDC.x = (clientX / window.innerWidth) * 2 - 1;
+      this.mouseNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+      this.raycaster.setFromCamera(this.mouseNDC, Game.Engine.camera);
+
+      const hits = this.raycaster.intersectObject(terrainMesh, false);
+      if (hits.length > 0) {
+        const p = hits[0].point;
+        const info = Game.MapData.inspectTerrain(p.x, p.z);
+
+        this.hoverMarker.visible = !Game.UnitManager.placingTypeId && !(Game.BuildingManager && Game.BuildingManager.placingTypeId);
+        this.hoverMarker.position.set(
+          p.x,
+          Math.max(info.elev, Game.CONFIG.WATER_LEVEL) + 0.25,
+          p.z
+        );
+
+        this.elCoord.textContent = Math.round(p.x) + ", " + Math.round(p.z);
+        this.elElev.textContent = info.elev.toFixed(1) + " m";
+        this.elType.textContent = info.type;
+
+        if (info.passable === "ok") {
+          this.elPass.textContent = "Hợp lệ";
+          this.elPass.className = "info-val status-ok";
+          this.hoverMarker.material.color.setHex(0x9ee08b);
+        } else if (info.passable === "slow") {
+          this.elPass.textContent = "Chậm (Địa hình khó)";
+          this.elPass.className = "info-val status-slow";
+          this.hoverMarker.material.color.setHex(0xe6be63);
+        } else {
+          this.elPass.textContent = "Không thể di chuyển";
+          this.elPass.className = "info-val status-block";
+          this.hoverMarker.material.color.setHex(0xe67363);
+        }
+      }
+    },
+
+    updateClock: function (elapsedSec) {
+      const m = Math.floor(elapsedSec / 60);
+      const s = Math.floor(elapsedSec % 60);
+      this.elClock.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    },
+
+    updateFps: function (fps) {
+      this.elFps.textContent = fps + " FPS";
+    },
+
+    updateZoomLabel: function (zoomPct) {
+      this.elZoom.textContent = "Zoom: " + zoomPct + "%";
+    }
+  };
+
+  Game.HudController = HudController;
+})(window);
