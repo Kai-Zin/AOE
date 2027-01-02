@@ -38,9 +38,150 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Force Landscape orientation
+      - name: Configure Native Immersive Fullscreen, Display Cutout & Landscape
         run: |
-          sed -i 's/android:launchMode="singleTask"/android:launchMode="singleTask" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
+          python3 - << 'PYEOF'
+          import os, re
+
+          # 1) Patch AndroidManifest.xml: sensorLandscape + Xiaomi/Android notch & ultrawide aspect ratio
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest = f.read()
+
+          if 'android:screenOrientation=' not in manifest:
+              manifest = manifest.replace(
+                  'android:launchMode="singleTask"',
+                  'android:launchMode="singleTask"\n            android:screenOrientation="sensorLandscape"\n            android:resizeableActivity="true"'
+              )
+
+          notch_meta = (
+              '\n        <meta-data android:name="notch.config" android:value="landscape" />'
+              '\n        <meta-data android:name="android.max_aspect" android:value="2.4" />'
+          )
+          if 'notch.config' not in manifest:
+              manifest = manifest.replace('</application>', notch_meta + '\n    </application>', 1)
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(manifest)
+
+          # 2) Patch styles.xml: true fullscreen + shortEdges cutout + transparent bars from frame 0
+          styles_path = "android/app/src/main/res/values/styles.xml"
+          with open(styles_path, "r", encoding="utf-8") as f:
+              styles = f.read()
+
+          extra_items = "\n" + "\n".join([
+              '        <item name="android:windowFullscreen">true</item>',
+              '        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>',
+              '        <item name="android:statusBarColor">@android:color/transparent</item>',
+              '        <item name="android:navigationBarColor">@android:color/transparent</item>',
+              '        <item name="android:windowTranslucentStatus">false</item>',
+              '        <item name="android:windowTranslucentNavigation">false</item>'
+          ]) + "\n"
+
+          def inject_style(xml_text, style_name):
+              pattern = r'(<style\s+name="' + re.escape(style_name) + r'"[^>]*>)(.*?)(</style>)'
+              def repl(m):
+                  body = m.group(2)
+                  if 'windowLayoutInDisplayCutoutMode' in body:
+                      return m.group(0)
+                  return m.group(1) + body + extra_items + '    ' + m.group(3)
+              return re.sub(pattern, repl, xml_text, flags=re.DOTALL)
+
+          styles = inject_style(styles, "AppTheme.NoActionBar")
+          styles = inject_style(styles, "AppTheme.NoActionBarLaunch")
+
+          with open(styles_path, "w", encoding="utf-8") as f:
+              f.write(styles)
+
+          print("Patched AndroidManifest.xml and styles.xml successfully.")
+          PYEOF
+
+          # 3) Write MainActivity.java with Edge-to-Edge + Cutout ALWAYS/SHORT_EDGES + Immersive Sticky System Bars
+          cat << 'JAVAEOF' > android/app/src/main/java/com/chientruong3d/rts/MainActivity.java
+          package com.chientruong3d.rts;
+
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  enableTrueFullscreen();
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  enableTrueFullscreen();
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      enableTrueFullscreen();
+                  }
+              }
+
+              private void enableTrueFullscreen() {
+                  Window window = getWindow();
+                  if (window == null) return;
+
+                  // 1. Tran vien 4 canh (Edge-to-Edge), khong chua khoang trong tren/duoi
+                  WindowCompat.setDecorFitsSystemWindows(window, false);
+                  window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                  window.setStatusBarColor(Color.TRANSPARENT);
+                  window.setNavigationBarColor(Color.TRANSPARENT);
+
+                  // Tat lop phu mo thanh dieu huong / trang thai tren Android 10+ (Xiaomi/Samsung)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      window.setNavigationBarContrastEnforced(false);
+                      window.setStatusBarContrastEnforced(false);
+                  }
+
+                  // 2. Ve tran qua vung camera not ruoi / tai tho (ben huong cam)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = window.getAttributes();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                          lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                      } else {
+                          lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      }
+                      window.setAttributes(lp);
+                  }
+
+                  // 3. An triet de thanh trang thai tren cung & thanh dieu huong duoi cung (Immersive Sticky)
+                  View decorView = window.getDecorView();
+                  WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
+                  if (controller != null) {
+                      controller.setSystemBarsBehavior(
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      );
+                      controller.hide(WindowInsetsCompat.Type.systemBars());
+                  }
+
+                  // Du phong cho Android 9-10
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                      int flags = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                          | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_FULLSCREEN;
+                      decorView.setSystemUiVisibility(flags);
+                  }
+              }
+          }
+          JAVAEOF
 
       - name: Sync web assets to Android
         run: npx cap sync android
