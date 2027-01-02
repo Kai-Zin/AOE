@@ -51,6 +51,16 @@
       this.bindEvents();
       this.renderUnitDock("build");
       this.updateResourceBar();
+
+      // G6.8: Trên điện thoại, mặc định thu gọn bảng xây dựng để dành tối đa diện tích cho bản đồ 3D
+      if (window.innerWidth <= 960 || window.matchMedia("(pointer: coarse)").matches) {
+        const dock = document.getElementById("unit-dock");
+        const btnToggle = document.getElementById("btn-toggle-dock");
+        if (dock && !dock.classList.contains("collapsed")) {
+          dock.classList.add("collapsed");
+          if (btnToggle) btnToggle.textContent = "Xây dựng";
+        }
+      }
     },
 
     updateResourceBar: function () {
@@ -211,7 +221,14 @@
         document.getElementById("ui-unit-spd").textContent = b.spec.vision + "m";
         document.getElementById("ui-unit-move").textContent = b.spec.role;
         document.getElementById("ui-extra2-lbl").textContent = "Tuyển quân:";
-        document.getElementById("ui-extra2-val").textContent = (b.spec.recruits && b.spec.recruits.length > 0) ? b.spec.recruits.length + " loại quân" : "Hỗ trợ căn cứ";
+        if (b.typeId === "airfield" && b.jetSlots && b.heliSlots) {
+          const jUsed = b.jetSlots.filter(x => x !== null).length;
+          const hUsed = b.heliSlots.filter(x => x !== null).length;
+          document.getElementById("ui-extra2-lbl").textContent = "Sức chứa sân bay:";
+          document.getElementById("ui-extra2-val").textContent = "Tiêm kích " + jUsed + "/5 • Trực thăng " + hUsed + "/5";
+        } else {
+          document.getElementById("ui-extra2-val").textContent = (b.spec.recruits && b.spec.recruits.length > 0) ? b.spec.recruits.length + " loại quân" : "Hỗ trợ căn cứ";
+        }
         if (b.state === "completed") this.renderRecruitButtons(b);
         document.getElementById("ui-unit-status").textContent = b.status;
 
@@ -344,7 +361,21 @@
           return;
         }
 
-        extra2Row.classList.add("hidden");
+        if (unit.spec.domain === "air") {
+          extra2Row.classList.remove("hidden");
+          document.getElementById("ui-extra2-lbl").textContent = "Đạn / Nhiệm vụ:";
+          document.getElementById("ui-extra2-val").textContent = unit.ammo + "/" + unit.maxAmmo + (unit.airState === "on_mission" ? (" • " + Math.max(0, unit.missionTimer).toFixed(0) + "s") : "");
+        } else if (unit.typeId === "icbm") {
+          extra2Row.classList.remove("hidden");
+          document.getElementById("ui-extra2-lbl").textContent = "Tên lửa:";
+          document.getElementById("ui-extra2-val").textContent = unit.ammo + "/" + unit.maxAmmo + " quả";
+        } else if (unit.typeId === "fixed_aa") {
+          extra2Row.classList.remove("hidden");
+          document.getElementById("ui-extra2-lbl").textContent = "Phạm vi PK:";
+          document.getElementById("ui-extra2-val").textContent = unit.spec.range + "m";
+        } else {
+          extra2Row.classList.add("hidden");
+        }
         btnSecondary.classList.add("hidden");
         if (unit.spec.action) {
           btnAction.classList.remove("hidden");

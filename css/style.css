@@ -1082,3 +1082,175 @@ html, body {
     font-size: 13px;
   }
 }
+
+/* ==================== NHÓM QUÂN TỰ ĐỘNG (G6.7) ==================== */
+.auto-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+}
+
+.auto-group-btn.group-selected {
+  background: #6f9446 !important;
+  border-color: #c8f09c !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 1px rgba(190, 240, 140, 0.55);
+}
+
+.grp-status {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+
+.grp-status.st-ready {
+  background: rgba(88, 176, 98, 0.28);
+  color: #a4f0a8;
+}
+
+.grp-status.st-mission {
+  background: rgba(214, 144, 48, 0.34);
+  color: #ffd38c;
+}
+
+.grp-status.st-resupply {
+  background: rgba(204, 82, 70, 0.34);
+  color: #ffb8b0;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .auto-group-btn {
+    padding: 4px 7px;
+    gap: 4px;
+    font-size: 10.5px;
+    min-height: 28px;
+  }
+  .grp-status {
+    font-size: 8.5px;
+    padding: 1px 4px;
+  }
+}
+
+/* ==================== G6.8: NÚT HỦY CHỌN & BỐ TRÍ HUD 4 GÓC TRÊN ĐIỆN THOẠI ==================== */
+.squad-btn.clear-sel-btn {
+  background: rgba(94, 42, 38, 0.85);
+  border-color: rgba(196, 98, 88, 0.45);
+  color: #f0cfc9;
+}
+
+.squad-btn.clear-sel-btn.has-sel {
+  background: #a83c32;
+  border-color: #f08a7e;
+  color: #ffffff;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  /* Thanh trên cùng chia 2 góc: Tài nguyên góc trên trái, Chức năng chung góc trên phải */
+  .top-bar {
+    top: 4px;
+    left: 4px;
+    right: 4px;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .resource-bar {
+    padding: 3px 7px;
+    gap: 7px;
+  }
+
+  /* Gộp time-controls & right-tools gọn về góc trên bên phải */
+  .time-controls {
+    margin-left: auto;
+    padding: 2px 5px;
+    gap: 3px;
+  }
+
+  .right-tools {
+    padding: 2px 5px;
+    gap: 3px;
+  }
+
+  /* Ẩn các nút ít dùng trên mobile (đã có trong Menu) để góc trên phải siêu gọn */
+  #btn-new-match,
+  #btn-tactical,
+  #btn-quality {
+    display: none !important;
+  }
+
+  .hud-btn {
+    padding: 4px 6px;
+    font-size: 10px;
+    min-height: 24px;
+  }
+
+  /* GÓC DƯỚI BÊN TRÁI: Minimap gọn gàng (96x96px) */
+  .minimap-container {
+    left: 4px !important;
+    right: auto !important;
+    bottom: 4px !important;
+    padding: 4px;
+    z-index: 30;
+  }
+
+  #minimap-canvas {
+    width: 96px;
+    height: 96px;
+  }
+
+  /* GÓC DƯỚI BÊN PHẢI: Thanh nhóm quân tự động + nút HỦY CHỌN */
+  .squad-bar {
+    top: auto !important;
+    left: auto !important;
+    right: 4px !important;
+    bottom: 4px !important;
+    max-width: calc(100vw - 116px);
+    padding: 4px 5px;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    z-index: 28;
+  }
+
+  .auto-group-btn,
+  .squad-btn.clear-sel-btn {
+    padding: 5px 7px;
+    font-size: 10px;
+    min-height: 28px;
+  }
+
+  /* Thanh Xây dựng đặt gọn phía trên góc dưới trái (cạnh phải Minimap) hoặc thu gọn thành 1 thanh mỏng */
+  .unit-dock {
+    left: 110px !important;
+    right: auto !important;
+    bottom: 42px !important;
+    max-width: calc(100vw - 118px);
+    padding: 3px 5px;
+    gap: 3px;
+    z-index: 26;
+  }
+
+  .unit-dock.collapsed {
+    bottom: 4px !important;
+    left: 110px !important;
+    right: auto !important;
+  }
+
+  .unit-dock.collapsed .unit-count-badge,
+  .unit-dock.collapsed #btn-cancel-place {
+    display: none;
+  }
+
+  /* Bảng thông tin đơn vị / tuyển quân đặt gọn ở cạnh phải phía trên, không đè Minimap hay nhóm quân */
+  .unit-info-panel {
+    right: 4px;
+    top: 38px;
+    width: 205px;
+    max-height: calc(100vh - 125px);
+    padding: 6px 8px;
+  }
+}

@@ -50,6 +50,7 @@
         scene.remove(this.units[i].mesh);
         scene.remove(this.units[i].selRing);
         if (this.units[i].hpBarGroup) scene.remove(this.units[i].hpBarGroup);
+        if (this.units[i].rangeRing) scene.remove(this.units[i].rangeRing);
       }
       this.units = [];
       this.selectedUnits = [];
@@ -445,6 +446,23 @@
       hpBarGroup.visible = faction === "enemy";
       Game.Engine.scene.add(hpBarGroup);
 
+      // Vòng hiển thị phạm vi hoạt động cho hệ thống phòng không khi được chọn (G6.7)
+      let rangeRing = null;
+      if ((typeId === "fixed_aa" || typeId === "aa_vehicle") && spec.range > 0) {
+        rangeRing = new THREE.Mesh(
+          new THREE.RingGeometry(spec.range - 1.2, spec.range, 64),
+          new THREE.MeshBasicMaterial({ color: 0x58c4f6, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false })
+        );
+        rangeRing.rotation.x = -Math.PI / 2;
+        rangeRing.position.set(x, groundY + 0.45, z);
+        rangeRing.visible = false;
+        Game.Engine.scene.add(rangeRing);
+      }
+
+      const isAir = spec.domain === "air";
+      const isICBM = typeId === "icbm";
+      const isFixedAA = typeId === "fixed_aa";
+
       const unit = {
         id: this.nextId++,
         typeId: typeId,
@@ -452,6 +470,7 @@
         spec: spec,
         mesh: model,
         selRing: selRing,
+        rangeRing: rangeRing,
         hpBarGroup: hpBarGroup,
         hpBarFill: hpFill,
         attackTarget: null,
@@ -461,7 +480,9 @@
         z: z,
         hp: spec.hp,
         maxHp: spec.hp,
-        status: typeId === "oil_truck" ? "Không có tuyến vận chuyển" : "Đang chờ / Không có nhiệm vụ",
+        status: typeId === "oil_truck"
+          ? "Không có tuyến vận chuyển"
+          : (isFixedAA ? "Trực chiến" : (isICBM ? "Sẵn sàng (1/1 tên lửa)" : "Sẵn sàng")),
         jobState: "idle",
         assignedOilFieldId: null,
         assignedBuildingId: null,
@@ -471,11 +492,33 @@
         moveTarget: null,
         cooldown: 0,
         icbmExpended: false,
-        bombsExpended: false
+        bombsExpended: false,
+        // Trạng thái không quân (G6.7)
+        airState: isAir ? "on_mission" : null,
+        homeAirfieldId: null,
+        parkingSlot: -1,
+        parkingPos: null,
+        missionCenter: isAir ? { x: x, z: z } : null,
+        missionTimer: 0,
+        orbitAngle: Math.random() * Math.PI * 2,
+        resupplyTimer: 0,
+        ammo: typeId === "fighter_jet" ? 4 : (typeId === "helicopter" ? 8 : (isICBM ? 1 : 999)),
+        maxAmmo: typeId === "fighter_jet" ? 4 : (typeId === "helicopter" ? 8 : (isICBM ? 1 : 999)),
+        // Trạng thái phòng không (G6.7)
+        aaState: isFixedAA ? "deployed" : null,
+        aaTimer: 0,
+        pendingMoveDest: null,
+        // Trạng thái ICBM (G6.7)
+        icbmState: isICBM ? "ready" : null,
+        icbmTimer: 0,
+        icbmTargetPos: null,
+        animPhase: Math.random() * Math.PI * 2,
+        recoilTimer: 0
       };
 
       model.userData.unitRef = unit;
       this.units.push(unit);
+      if (Game.SquadManager && Game.SquadManager.onUnitAdded) Game.SquadManager.onUnitAdded(unit);
       if (!silent) {
         Game.SoundManager.playPlace(spec.cat);
         this.setSelection([unit], null, null, null);
@@ -494,6 +537,7 @@
       }
       for (let i = 0; i < this.units.length; i++) {
         this.units[i].selRing.visible = false;
+        if (this.units[i].rangeRing) this.units[i].rangeRing.visible = false;
       }
       this.selectedUnits = unitList || [];
       this.selectedHQ = hqObj || null;
@@ -503,6 +547,7 @@
 
       for (let i = 0; i < this.selectedUnits.length; i++) {
         this.selectedUnits[i].selRing.visible = true;
+        if (this.selectedUnits[i].rangeRing) this.selectedUnits[i].rangeRing.visible = true;
       }
 
       // Tự động di chuyển camera tới đơn vị (hoặc tâm nhóm/tổ đội) vừa được chọn
@@ -516,6 +561,18 @@
       }
 
       Game.HudController.updateSelectionUI(this.selectedUnits, this.selectedHQ, this.selectedOilField, this.selectedBuilding);
+      if (Game.SquadManager && Game.SquadManager.syncActiveFlagsFromSelection) {
+        Game.SquadManager.syncActiveFlagsFromSelection();
+        Game.SquadManager.renderBar();
+      }
+    },
+
+    // G6.8: Hủy chọn toàn bộ đơn vị & nhóm quân mà KHÔNG hủy nhiệm vụ/di chuyển/chiến đấu
+    clearSelectionOnly: function () {
+      this.setSelection([], null, null, null);
+      if (Game.HudController) {
+        Game.HudController.showToast("Đã hủy chọn (quân vẫn tiếp tục nhiệm vụ).", false);
+      }
     },
 
     handleSingleLeftClick: function (clientX, clientY) {
@@ -550,7 +607,10 @@
         return;
       }
 
-      this.setSelection([], null, null, null);
+      // G6.8: Không tự động bỏ chọn quân khi click vào đất trống; giữ lựa chọn cho đến khi bấm HỦY CHỌN
+      if (this.selectedUnits.length === 0) {
+        this.setSelection([], null, null, null);
+      }
     },
 
     selectUnitsInScreenBox: function (x1, y1, x2, y2) {
@@ -634,7 +694,13 @@
         let assignedAny = false;
         for (let i = 0; i < this.selectedUnits.length; i++) {
           const u = this.selectedUnits[i];
-          if (u.typeId === "engineer") {
+          // 3. ICBM: không làm gián đoạn quy trình nâng ống, phóng hoặc nạp đạn
+        if (u.typeId === "icbm" && (u.icbmState === "erecting" || u.icbmState === "firing" || u.icbmState === "reloading")) {
+          lastError = "ICBM đang " + (u.icbmState === "reloading" ? "nạp đạn" : "phóng tên lửa") + ", không thể di chuyển lúc này.";
+          continue;
+        }
+
+        if (u.typeId === "engineer") {
             if (Game.LogisticsManager.assignEngineerToField(u, oil)) assignedAny = true;
           } else if (u.typeId === "oil_truck") {
             if (Game.LogisticsManager.assignTruckToField(u, oil)) assignedAny = true;
@@ -663,15 +729,58 @@
           lastError = u.spec.name + " là đơn vị cố định.";
           continue;
         }
-        // Bệ phòng không cố định chỉ được di chuyển quanh Nhà chính (bán kính 160m) để bảo vệ căn cứ
-        if (u.typeId === "fixed_aa" && Game.MatchManager && Game.MatchManager.playerHQ) {
-          const hq = Game.MatchManager.playerHQ;
-          const distFromHQ = Math.hypot(wx - hq.x, wz - hq.z);
-          if (distFromHQ > 160) {
-            lastError = "Bệ phòng không chỉ di chuyển bảo vệ quanh Nhà chính (tối đa 160m).";
+        // 1. Không quân: cất cánh từ sân bay, bay tới khu vực tác chiến, không nhận lệnh khi đang tiếp tế
+        if (u.spec.domain === "air") {
+          if (u.airState === "resupplying" || u.airState === "landing") {
+            lastError = u.spec.name + " đang tiếp tế tại sân bay, vui lòng chờ xong.";
             continue;
           }
+          u.missionCenter = { x: wx, z: wz };
+          u.missionTimer = u.typeId === "fighter_jet" ? 16.0 : 20.0;
+          u.attackTarget = null;
+          if (u.airState === "parked") {
+            u.airState = "taking_off";
+            u.status = "Đang cất cánh";
+          } else {
+            u.airState = "en_route";
+            u.status = "Đang bay tới khu vực tác chiến";
+          }
+          movedAny = true;
+          continue;
         }
+
+        // 2. Hệ thống phòng không cố định: tự thu hồi -> di chuyển -> triển khai trực chiến quanh căn cứ (tối đa 320m)
+        if (u.typeId === "fixed_aa") {
+          if (Game.MatchManager && Game.MatchManager.playerHQ) {
+            const hq = Game.MatchManager.playerHQ;
+            if (Math.hypot(wx - hq.x, wz - hq.z) > 320) {
+              lastError = "Bệ phòng không chỉ bố trí quanh căn cứ (bán kính tối đa 320m).";
+              continue;
+            }
+          }
+          const pathAA = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, wx, wz);
+          if (!pathAA) {
+            lastError = "Không tìm được đường di chuyển hợp lệ cho Bệ phòng không.";
+            continue;
+          }
+          u.attackTarget = null;
+          if (u.aaState === "deployed" || u.aaState === "deploying") {
+            u.aaState = "packing";
+            u.aaTimer = 1.4;
+            u.pendingMoveDest = { x: wx, z: wz, path: pathAA };
+            u.path = [];
+            u.moveTarget = null;
+            u.status = "Đang thu hồi để di chuyển";
+          } else {
+            u.aaState = "moving";
+            u.path = pathAA;
+            u.moveTarget = pathAA[0];
+            u.status = "Đang di chuyển";
+          }
+          movedAny = true;
+          continue;
+        }
+
         if (u.typeId === "engineer") {
           if (u.assignedOilFieldId) Game.LogisticsManager.cancelEngineerTask(u);
           if (u.assignedBuildingId) Game.BuildingManager.cancelEngineerBuildTask(u);
@@ -807,27 +916,21 @@
         u.cooldown = 1.5;
         u.status = "Đã thả bom";
       } else if (u.spec.action === "icbm") {
-        if (u.icbmExpended) {
+        if (u.icbmState !== "ready" || u.ammo <= 0) {
           Game.SoundManager.playError();
-          Game.HudController.showToast("Ống phóng ICBM đã trống!", true);
+          Game.HudController.showToast("ICBM chưa sẵn sàng hoặc đang nạp đạn!", true);
           return;
         }
-        u.icbmExpended = true;
-        anim.erectTarget = -Math.PI / 2;
-        u.status = "Đang dựng bệ ICBM";
-        u.cooldown = 2.0;
-        Game.SoundManager.playICBMLaunch();
-        setTimeout(() => {
-          if (!u.mesh.parent) return;
-          (anim.icbmMissiles || []).forEach(m => { m.visible = false; });
-          u.mesh.updateMatrixWorld(true);
-          const lp = new THREE.Vector3();
-          if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
-          else lp.set(u.x, u.y + 5, u.z);
-          Game.EffectsManager.launchMissile(lp, true, false);
-          u.status = "Đã phóng (Ống trống)";
-          Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
-        }, 750);
+        const mm = Game.MatchManager;
+        const targetPos = (mm && mm.enemyHQ && mm.enemyHQ.hp > 0)
+          ? { x: mm.enemyHQ.x, z: mm.enemyHQ.z }
+          : { x: u.x + forward.x * 160, z: u.z + forward.z * 160 };
+        u.icbmTargetPos = targetPos;
+        u.icbmState = "erecting";
+        u.icbmTimer = 1.0;
+        u.path = [];
+        u.moveTarget = null;
+        u.status = "Đang nâng ống phóng...";
       } else {
         const lp = new THREE.Vector3();
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
@@ -854,14 +957,30 @@
       Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
     },
 
-    destroyUnit: function (unit) {
+    destroyUnit: function (unit, fromCombat) {
       if (!unit) return;
       const scene = Game.Engine.scene;
       Game.LogisticsManager.onUnitRemoved(unit);
       if (Game.SquadManager) Game.SquadManager.onUnitRemoved(unit);
-      scene.remove(unit.mesh);
+
+      // G7: Nếu bị tiêu diệt trong chiến đấu -> giữ lại mô hình làm xác xe cháy hoặc bộ binh ngã xuống
+      let handedToEffects = false;
+      if (fromCombat && Game.EffectsManager) {
+        if (unit.spec.cat === "infantry" && Game.EffectsManager.spawnInfantryCorpse) {
+          Game.EffectsManager.spawnInfantryCorpse(unit);
+          handedToEffects = true;
+        } else if (unit.spec.domain === "land" && Game.EffectsManager.spawnVehicleWreck) {
+          Game.EffectsManager.spawnVehicleWreck(unit);
+          handedToEffects = true;
+        }
+      }
+      if (!handedToEffects) {
+        scene.remove(unit.mesh);
+      }
       scene.remove(unit.selRing);
       if (unit.hpBarGroup) scene.remove(unit.hpBarGroup);
+      if (unit.rangeRing) scene.remove(unit.rangeRing);
+      if (Game.BuildingManager) Game.BuildingManager.releaseAirfieldSlot(unit);
       const idx = this.units.indexOf(unit);
       if (idx !== -1) this.units.splice(idx, 1);
       const sIdx = this.selectedUnits.indexOf(unit);
@@ -882,6 +1001,8 @@
           scene.remove(u.mesh);
           scene.remove(u.selRing);
           if (u.hpBarGroup) scene.remove(u.hpBarGroup);
+          if (u.rangeRing) scene.remove(u.rangeRing);
+          if (Game.BuildingManager) Game.BuildingManager.releaseAirfieldSlot(u);
           this.units.splice(idx, 1);
         }
       }
@@ -963,6 +1084,240 @@
       }
     },
 
+    // Cập nhật hoạt động Không quân (G6.7): cất cánh, bay nghiêng cánh, tuần tra, quay về sân bay & tiếp tế
+    updateAirUnit: function (u, simDt) {
+      const MapData = Game.MapData;
+      const cruiseAlt = u.spec.altitude || 26;
+      const groundY = Math.max(MapData.getTerrainHeight(u.x, u.z), Game.CONFIG.WATER_LEVEL);
+      const parkedY = groundY + 1.2;
+      const targetCruiseY = Math.max(groundY, 0) + cruiseAlt;
+
+      // Tìm vị trí sân bay chủ quản (nếu bị phá hủy thì tìm sân bay khác cùng phe hoặc về HQ)
+      let homePos = u.parkingPos;
+      if (u.homeAirfieldId && Game.BuildingManager && !Game.BuildingManager.getBuildingById(u.homeAirfieldId)) {
+        u.homeAirfieldId = null;
+        homePos = null;
+      }
+      if (!homePos) {
+        const hq = u.faction === "player" ? (Game.MatchManager && Game.MatchManager.playerHQ) : (Game.MatchManager && Game.MatchManager.enemyHQ);
+        homePos = hq ? { x: hq.x + 15, z: hq.z } : { x: u.x, z: u.z };
+      }
+
+      const steerTowards = (tx, tz, speedMult) => {
+        const dx = tx - u.x;
+        const dz = tz - u.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.2) {
+          const desiredYaw = Math.atan2(dx, dz);
+          let diff = desiredYaw - u.mesh.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+
+          const turnRate = u.typeId === "fighter_jet" ? 3.2 : 4.5;
+          const stepYaw = Math.max(-turnRate * simDt, Math.min(turnRate * simDt, diff));
+          u.mesh.rotation.y += stepYaw;
+
+          // Nghiêng cánh tự nhiên khi máy bay chiến đấu đổi hướng
+          if (u.typeId === "fighter_jet") {
+            const targetBank = Math.max(-0.55, Math.min(0.55, -diff * 0.9));
+            u.mesh.rotation.z += (targetBank - u.mesh.rotation.z) * Math.min(1, simDt * 5);
+          }
+
+          const step = Math.min(dist, u.spec.spd * (speedMult || 1.0) * simDt);
+          u.x += Math.sin(u.mesh.rotation.y) * step;
+          u.z += Math.cos(u.mesh.rotation.y) * step;
+        }
+        return dist;
+      };
+
+      if (u.airState === "parked") {
+        u.y = parkedY;
+        u.mesh.rotation.z *= 0.85;
+        u.mesh.position.set(u.x, u.y, u.z);
+        u.selRing.position.set(u.x, groundY + 0.35, u.z);
+        return;
+      }
+
+      if (u.airState === "taking_off") {
+        u.y += 14 * simDt;
+        if (u.typeId === "fighter_jet") {
+          const step = u.spec.spd * 0.45 * simDt;
+          u.x += Math.sin(u.mesh.rotation.y) * step;
+          u.z += Math.cos(u.mesh.rotation.y) * step;
+        }
+        if (u.y >= targetCruiseY) {
+          u.y = targetCruiseY;
+          u.airState = "en_route";
+          u.status = "Đang bay tới khu vực tác chiến";
+        }
+        u.mesh.position.set(u.x, u.y, u.z);
+        u.selRing.position.set(u.x, groundY + 0.35, u.z);
+        return;
+      }
+
+      if (u.airState === "en_route") {
+        const mc = u.missionCenter || homePos;
+        const dist = steerTowards(mc.x, mc.z, 1.0);
+        u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
+        if (dist < (u.typeId === "fighter_jet" ? 42 : 28)) {
+          u.airState = "on_mission";
+          u.status = "Đang tác chiến (" + u.ammo + "/" + u.maxAmmo + " đạn)";
+        }
+      } else if (u.airState === "on_mission") {
+        u.missionTimer -= simDt;
+        const mc = u.missionCenter || { x: u.x, z: u.z };
+        const orbitR = u.typeId === "fighter_jet" ? 48 : 26;
+        const angularSpd = u.typeId === "fighter_jet" ? 0.68 : 0.55;
+        u.orbitAngle += angularSpd * simDt;
+        const ox = mc.x + Math.cos(u.orbitAngle) * orbitR;
+        const oz = mc.z + Math.sin(u.orbitAngle) * orbitR;
+        steerTowards(ox, oz, u.typeId === "fighter_jet" ? 0.92 : 0.72);
+        u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
+        u.status = "Đang tác chiến (" + u.ammo + "/" + u.maxAmmo + " đạn)";
+
+        // Hết thời gian nhiệm vụ hoặc hết đạn -> quay về sân bay chủ quản
+        if (u.missionTimer <= 0 || u.ammo <= 0) {
+          u.airState = "returning";
+          u.attackTarget = null;
+          u.status = "Đang quay về sân bay tiếp tế";
+        }
+      } else if (u.airState === "returning") {
+        const dist = steerTowards(homePos.x, homePos.z, 1.0);
+        u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
+        if (dist < 10) {
+          u.airState = "landing";
+          u.status = "Đang hạ cánh";
+        }
+      } else if (u.airState === "landing") {
+        u.x += (homePos.x - u.x) * Math.min(1, simDt * 4);
+        u.z += (homePos.z - u.z) * Math.min(1, simDt * 4);
+        u.y -= 13 * simDt;
+        u.mesh.rotation.z *= 0.82;
+        if (u.y <= parkedY) {
+          u.y = parkedY;
+          u.airState = "resupplying";
+          u.resupplyTimer = 8.0;
+          u.status = "Đang tiếp tế (8.0s)";
+        }
+      } else if (u.airState === "resupplying") {
+        u.resupplyTimer -= simDt;
+        u.status = "Đang tiếp tế (" + Math.max(0, u.resupplyTimer).toFixed(1) + "s)";
+        if (u.resupplyTimer <= 0) {
+          u.ammo = u.maxAmmo;
+          u.bombsExpended = false;
+          const anim = u.mesh.userData.anim || {};
+          if (anim.bombMeshes) anim.bombMeshes.forEach(bm => { bm.visible = true; });
+          u.airState = "parked";
+          u.status = "Sẵn sàng (Đỗ tại sân bay)";
+        }
+      }
+
+      u.mesh.position.set(u.x, u.y, u.z);
+      u.selRing.position.set(u.x, Math.max(groundY, Game.CONFIG.WATER_LEVEL) + 0.35, u.z);
+    },
+
+    // Cập nhật trạng thái Bệ phòng không cố định (G6.7): Thu hồi -> Di chuyển -> Triển khai -> Trực chiến
+    updateFixedAAUnit: function (u, simDt) {
+      if (u.aaState === "packing") {
+        u.aaTimer -= simDt;
+        if (u.aaTimer <= 0) {
+          u.aaState = "moving";
+          if (u.pendingMoveDest && u.pendingMoveDest.path) {
+            u.path = u.pendingMoveDest.path;
+            u.moveTarget = u.path[0];
+            u.pendingMoveDest = null;
+            u.status = "Đang di chuyển";
+          } else {
+            u.status = "Đã thu hồi (Sẵn sàng di chuyển)";
+          }
+        }
+      } else if (u.aaState === "moving" && !u.moveTarget) {
+        u.aaState = "deploying";
+        u.aaTimer = 1.8;
+        u.status = "Đang triển khai trực chiến";
+      } else if (u.aaState === "deploying") {
+        u.aaTimer -= simDt;
+        if (u.aaTimer <= 0) {
+          u.aaState = "deployed";
+          u.status = "Trực chiến";
+        }
+      }
+      if (u.rangeRing) {
+        const gy = Math.max(Game.MapData.getTerrainHeight(u.x, u.z), Game.CONFIG.WATER_LEVEL);
+        u.rangeRing.position.set(u.x, gy + 0.45, u.z);
+      }
+    },
+
+    // Cập nhật trạng thái ICBM (G6.7): Nâng ống phóng -> Phóng -> Hết đạn -> Về căn cứ nạp đạn
+    updateICBMUnit: function (u, simDt) {
+      const anim = u.mesh.userData.anim || {};
+      const hq = u.faction === "player"
+        ? (Game.MatchManager && Game.MatchManager.playerHQ)
+        : (Game.MatchManager && Game.MatchManager.enemyHQ);
+
+      if (u.icbmState === "erecting") {
+        anim.erectTarget = -Math.PI / 2;
+        u.icbmTimer -= simDt;
+        u.status = "Đang nâng ống phóng...";
+        if (u.icbmTimer <= 0) {
+          u.icbmState = "firing";
+          u.ammo = 0;
+          u.icbmExpended = true;
+          if (anim.icbmMissiles) anim.icbmMissiles.forEach(m => { m.visible = false; });
+          u.mesh.updateMatrixWorld(true);
+
+          const lp = new THREE.Vector3(u.x, u.y + 6, u.z);
+          if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
+          const tPos = u.icbmTargetPos || { x: u.x + 80, z: u.z };
+
+          Game.SoundManager.playICBMLaunch();
+          Game.EffectsManager.launchBallisticICBM(lp, tPos, (hitPos) => {
+            if (Game.CombatManager) Game.CombatManager.applyICBMAreaDamage(u, hitPos);
+          });
+
+          u.icbmTimer = 1.2;
+          u.status = "Đã phóng (Ống trống)";
+        }
+      } else if (u.icbmState === "firing") {
+        u.icbmTimer -= simDt;
+        if (u.icbmTimer <= 0) {
+          anim.erectTarget = 0;
+          u.icbmState = "empty";
+          u.attackTarget = null;
+          u.status = "Hết đạn — Đang về căn cứ nạp lại";
+          if (hq) {
+            const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, hq.x + 18, hq.z);
+            if (path) {
+              u.path = path;
+              u.moveTarget = path[0];
+              u.icbmState = "returning";
+            }
+          }
+        }
+      } else if (u.icbmState === "returning" || u.icbmState === "empty") {
+        if (hq && Math.hypot(u.x - hq.x, u.z - hq.z) <= 34) {
+          u.path = [];
+          u.moveTarget = null;
+          u.icbmState = "reloading";
+          u.icbmTimer = 15.0;
+          u.status = "Đang nạp đạn (15.0s)";
+        }
+      } else if (u.icbmState === "reloading") {
+        u.icbmTimer -= simDt;
+        u.status = "Đang nạp đạn (" + Math.max(0, u.icbmTimer).toFixed(1) + "s)";
+        if (u.icbmTimer <= 0) {
+          u.ammo = u.maxAmmo;
+          u.icbmExpended = false;
+          if (anim.icbmMissiles) anim.icbmMissiles.forEach(m => { m.visible = true; });
+          u.icbmState = "ready";
+          u.status = "Sẵn sàng (1/1 tên lửa)";
+          if (u.faction === "player" && Game.HudController) {
+            Game.HudController.showToast("ICBM đã nạp đạn xong và sẵn sàng!", false);
+          }
+        }
+      }
+    },
+
     update: function (simDt) {
       const MapData = Game.MapData;
       const Nav = Game.Navigation;
@@ -988,7 +1343,18 @@
           if (anim.erectorLod) anim.erectorLod.rotation.x = nextRot;
         }
 
-        if (u.moveTarget) {
+        if (u.spec.domain === "air") {
+          this.updateAirUnit(u, simDt);
+        } else {
+          if (u.typeId === "fixed_aa") this.updateFixedAAUnit(u, simDt);
+          if (u.typeId === "icbm") this.updateICBMUnit(u, simDt);
+          if (u.rangeRing) {
+            const gy = Math.max(MapData.getTerrainHeight(u.x, u.z), Game.CONFIG.WATER_LEVEL);
+            u.rangeRing.position.set(u.x, gy + 0.45, u.z);
+          }
+        }
+
+        if (u.spec.domain !== "air" && u.moveTarget) {
           const dx = u.moveTarget.x - u.x;
           const dz = u.moveTarget.z - u.z;
           const dist = Math.hypot(dx, dz);
@@ -1035,9 +1401,96 @@
                 : surfaceY;
 
               u.mesh.position.set(u.x, u.y, u.z);
-              u.mesh.rotation.y = Math.atan2(dx, dz);
+              // G7: Xoay thân xe / bộ binh mượt mà theo hướng di chuyển (không xoay tức thời cứng nhắc)
+              const desiredYaw = Math.atan2(dx, dz);
+              let yawDiff = desiredYaw - u.mesh.rotation.y;
+              while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+              while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+              const turnSpd = u.spec.cat === "infantry" ? 10.0 : 4.2;
+              u.mesh.rotation.y += Math.max(-turnSpd * simDt, Math.min(turnSpd * simDt, yawDiff));
               u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
             }
+          }
+        }
+
+        // G7: Hoạt ảnh quân nhân bộ binh (bước chân, tay, thân, nghỉ, ngắm & giật khi bắn)
+        if (u.recoilTimer > 0) u.recoilTimer = Math.max(0, u.recoilTimer - simDt);
+        const isMovingNow = !!(u.spec.domain !== "air" && u.moveTarget);
+
+        if (anim.soldiers && anim.soldiers.length > 0) {
+          const isRunning = isMovingNow && u.spec.spd >= 6.5;
+          const strideFreq = isRunning ? 11.5 : 8.0;
+          u.animPhase += simDt * (isMovingNow ? strideFreq : 2.2);
+
+          for (let s = 0; s < anim.soldiers.length; s++) {
+            const rig = anim.soldiers[s];
+            if (!rig) continue;
+            const ph = u.animPhase + rig.phaseOffset;
+
+            if (isMovingNow) {
+              const swing = Math.sin(ph) * (isRunning ? 0.68 : 0.48);
+              rig.leftLeg.rotation.x = swing;
+              rig.rightLeg.rotation.x = -swing;
+              rig.leftArm.rotation.x = -swing * 0.75;
+              rig.rightArm.rotation.x = -0.35 + swing * 0.35; // Tay phải giữ súng ổn định khi chạy/đi
+              rig.torsoGroup.position.y = 0.76 + Math.abs(Math.cos(ph)) * 0.06;
+              rig.torsoGroup.rotation.x = isRunning ? 0.14 : 0.06;
+            } else if (u.attackTarget || u.recoilTimer > 0) {
+              // Tư thế chiến đấu: ngắm bắn & giật nhẹ khi khai hỏa
+              const kick = u.recoilTimer > 0 ? Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.22 : 0;
+              rig.leftLeg.rotation.x = -0.18;
+              rig.rightLeg.rotation.x = 0.18;
+              rig.leftArm.rotation.x = -0.55;
+              rig.rightArm.rotation.x = -0.85 - kick;
+              rig.torsoGroup.position.y = 0.74;
+              rig.torsoGroup.rotation.x = 0.10 - kick * 0.5;
+            } else {
+              // Hoạt ảnh nghỉ tự nhiên (hít thở nhẹ)
+              rig.leftLeg.rotation.x *= 0.85;
+              rig.rightLeg.rotation.x *= 0.85;
+              rig.leftArm.rotation.x *= 0.85;
+              rig.rightArm.rotation.x += (-0.15 - rig.rightArm.rotation.x) * Math.min(1, simDt * 5);
+              rig.torsoGroup.position.y = 0.76 + Math.sin(ph) * 0.025;
+              rig.torsoGroup.rotation.x *= 0.85;
+            }
+          }
+        }
+
+        // G7: Hoạt ảnh phương tiện mặt đất (bánh xe/xích quay, giảm xóc, tháp pháo xoay độc lập, nòng giật lùi)
+        if (anim.wheels && anim.wheels.length > 0 && isMovingNow) {
+          const wheelRot = u.spec.spd * simDt * 0.45;
+          for (let w = 0; w < anim.wheels.length; w++) {
+            anim.wheels[w].rotation.x += wheelRot;
+          }
+        }
+        if (anim.bodyGroups && anim.bodyGroups.length > 0) {
+          const bounce = isMovingNow ? Math.sin(u.animPhase * 6.5) * 0.045 : 0;
+          const pitch = isMovingNow ? Math.cos(u.animPhase * 5.0) * 0.022 : 0;
+          u.animPhase += simDt * 2.0;
+          for (let b = 0; b < anim.bodyGroups.length; b++) {
+            anim.bodyGroups[b].position.y = bounce;
+            anim.bodyGroups[b].rotation.x = pitch;
+          }
+        }
+        if (anim.turrets && anim.turrets.length > 0) {
+          let desiredLocalYaw = 0;
+          if (u.attackTarget && u.attackTarget.hp > 0) {
+            const worldAim = Math.atan2(u.attackTarget.x - u.x, u.attackTarget.z - u.z);
+            desiredLocalYaw = worldAim - u.mesh.rotation.y;
+          }
+          while (desiredLocalYaw > Math.PI) desiredLocalYaw -= Math.PI * 2;
+          while (desiredLocalYaw < -Math.PI) desiredLocalYaw += Math.PI * 2;
+          for (let t = 0; t < anim.turrets.length; t++) {
+            let diffT = desiredLocalYaw - anim.turrets[t].rotation.y;
+            while (diffT > Math.PI) diffT -= Math.PI * 2;
+            while (diffT < -Math.PI) diffT += Math.PI * 2;
+            anim.turrets[t].rotation.y += Math.max(-3.2 * simDt, Math.min(3.2 * simDt, diffT));
+          }
+        }
+        if (anim.barrels && anim.barrels.length > 0) {
+          const recoilZ = u.recoilTimer > 0 ? -Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.65 : 0;
+          for (let br = 0; br < anim.barrels.length; br++) {
+            anim.barrels[br].position.z = recoilZ;
           }
         }
 
@@ -1053,6 +1506,7 @@
 
       // Áp dụng tách đơn vị chống đè lên nhau
       this.applyUnitSeparation(simDt);
+      if (Game.SquadManager && Game.SquadManager.tick) Game.SquadManager.tick(simDt);
     }
   };
 

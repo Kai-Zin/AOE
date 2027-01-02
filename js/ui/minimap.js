@@ -80,7 +80,7 @@
       btn.textContent = "Map: Cam";
       btn.title = "Bấm để chuyển chạm Minimap sang Ra lệnh di chuyển quân (PC có thể chuột phải trực tiếp)";
       btn.style.cssText =
-        "position:absolute; top:-24px; right:0; z-index:35; padding:3px 7px; font-size:10px; font-weight:700;" +
+        "position:absolute; top:-24px; left:0; z-index:35; padding:3px 7px; font-size:10px; font-weight:700;" +
         "border-radius:4px; border:1px solid rgba(180,205,155,0.5); background:rgba(30,38,28,0.9); color:#e6eadf; cursor:pointer;";
       btn.addEventListener("click", (e) => {
         e.stopPropagation();

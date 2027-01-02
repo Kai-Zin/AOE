@@ -295,6 +295,8 @@
         costPaid: { money: spec.cost.money || 0, oil: spec.cost.oil || 0 },
         queue: [],
         trainTimer: 0,
+        jetSlots: [null, null, null, null, null],
+        heliSlots: [null, null, null, null, null],
         mesh: mesh,
         scaffoldMesh: scaffoldMesh,
         selRing: selRing
@@ -478,6 +480,64 @@
       return Object.keys(unlocked);
     },
 
+    // Tìm sân bay đã hoàn thành còn chỗ đỗ cho fighter_jet (tối đa 5) hoặc helicopter (tối đa 5)
+    findAvailableAirfield: function (unitTypeId, faction, preferredBuilding) {
+      const fac = faction || "player";
+      const slotKey = unitTypeId === "fighter_jet" ? "jetSlots" : "heliSlots";
+
+      // Ưu tiên sân bay đang được chọn tuyển
+      if (preferredBuilding && preferredBuilding.typeId === "airfield" && preferredBuilding.faction === fac && preferredBuilding.state === "completed") {
+        const slots = preferredBuilding[slotKey];
+        if (slots) {
+          for (let s = 0; s < slots.length; s++) {
+            if (slots[s] === null) return { airfield: preferredBuilding, slotIndex: s };
+          }
+        }
+      }
+
+      for (let i = 0; i < this.buildings.length; i++) {
+        const b = this.buildings[i];
+        if (b.typeId === "airfield" && b.faction === fac && b.state === "completed") {
+          const slots = b[slotKey];
+          if (!slots) continue;
+          for (let s = 0; s < slots.length; s++) {
+            if (slots[s] === null) return { airfield: b, slotIndex: s };
+          }
+        }
+      }
+      return null;
+    },
+
+    // Tính tọa độ vị trí đỗ riêng biệt không chồng lấn cho 5 tiêm kích (phía Bắc) & 5 trực thăng (phía Nam)
+    getAirfieldSlotWorldPos: function (airfield, unitTypeId, slotIndex) {
+      const spreadX = (slotIndex - 2) * 16.0;
+      const offsetZ = unitTypeId === "fighter_jet" ? -18.0 : 18.0;
+      return {
+        x: airfield.x + spreadX,
+        z: airfield.z + offsetZ
+      };
+    },
+
+    assignUnitToAirfieldSlot: function (airfield, unitTypeId, slotIndex, unitId) {
+      if (!airfield) return;
+      const slotKey = unitTypeId === "fighter_jet" ? "jetSlots" : "heliSlots";
+      if (airfield[slotKey] && slotIndex >= 0 && slotIndex < airfield[slotKey].length) {
+        airfield[slotKey][slotIndex] = unitId;
+      }
+    },
+
+    releaseAirfieldSlot: function (unit) {
+      if (!unit || !unit.homeAirfieldId) return;
+      const b = this.getBuildingById(unit.homeAirfieldId);
+      if (!b) return;
+      const slotKey = unit.typeId === "fighter_jet" ? "jetSlots" : "heliSlots";
+      if (b[slotKey]) {
+        for (let s = 0; s < b[slotKey].length; s++) {
+          if (b[slotKey][s] === unit.id) b[slotKey][s] = null;
+        }
+      }
+    },
+
     // Tuyển quân từ Nhà chính hoặc Công trình đã hoàn thành (G4)
     recruitUnit: function (structure, unitTypeId) {
       if (!structure) return false;
@@ -489,6 +549,36 @@
 
       const unitSpec = Game.getUnitSpec(unitTypeId);
       if (!unitSpec) return false;
+
+      if (unitTypeId === "fighter_jet" || unitTypeId === "helicopter") {
+        const fac = structure.faction || "player";
+        const avail = this.findAvailableAirfield(unitTypeId, fac, structure);
+        // Tính thêm số đơn vị cùng loại đang nằm trong hàng đợi của các sân bay
+        let queuedSame = 0;
+        for (let i = 0; i < this.buildings.length; i++) {
+          const b = this.buildings[i];
+          if (b.faction === fac && b.typeId === "airfield" && b.queue) {
+            for (let q = 0; q < b.queue.length; q++) {
+              if (b.queue[q].typeId === unitTypeId) queuedSame++;
+            }
+          }
+        }
+        let freeSlots = 0;
+        const slotKey = unitTypeId === "fighter_jet" ? "jetSlots" : "heliSlots";
+        for (let i = 0; i < this.buildings.length; i++) {
+          const b = this.buildings[i];
+          if (b.faction === fac && b.typeId === "airfield" && b.state === "completed" && b[slotKey]) {
+            for (let s = 0; s < b[slotKey].length; s++) {
+              if (b[slotKey][s] === null) freeSlots++;
+            }
+          }
+        }
+        if (!avail || freeSlots <= queuedSame) {
+          Game.SoundManager.playError();
+          Game.HudController.showToast("Sân bay đã đầy sức chứa (tối đa 5 Máy bay CĐ & 5 Trực thăng mỗi sân bay)!", true);
+          return false;
+        }
+      }
 
       if (!Game.EconomyManager.canAfford(unitSpec.cost)) {
         Game.SoundManager.playError();
@@ -516,21 +606,42 @@
       structure.trainTimer -= simDt;
       if (structure.trainTimer <= 0) {
         const job = structure.queue.shift();
-        // Tìm điểm xuất quân hợp lệ xung quanh công trình
-        const spawnR = (structure.radius || 12) + 8;
+        const fac = structure.faction || "player";
         let spawned = null;
-        for (let attempt = 0; attempt < 16; attempt++) {
-          const a = (attempt / 16) * Math.PI * 2 + Math.random() * 0.4;
-          const sx = structure.x + Math.cos(a) * spawnR;
-          const sz = structure.z + Math.sin(a) * spawnR;
-          const uSpec = Game.getUnitSpec(job.typeId);
-          if (uSpec && Game.Navigation.canMoveTo(uSpec.moveClass, sx, sz).ok) {
-            spawned = Game.UnitManager.spawnUnit(job.typeId, sx, sz, structure.faction || "player", true);
-            break;
+
+        if (job.typeId === "fighter_jet" || job.typeId === "helicopter") {
+          const slotInfo = this.findAvailableAirfield(job.typeId, fac, structure);
+          if (slotInfo) {
+            const pPos = this.getAirfieldSlotWorldPos(slotInfo.airfield, job.typeId, slotInfo.slotIndex);
+            spawned = Game.UnitManager.spawnUnit(job.typeId, pPos.x, pPos.z, fac, true);
+            if (spawned) {
+              this.assignUnitToAirfieldSlot(slotInfo.airfield, job.typeId, slotInfo.slotIndex, spawned.id);
+              spawned.homeAirfieldId = slotInfo.airfield.id;
+              spawned.parkingSlot = slotInfo.slotIndex;
+              spawned.parkingPos = { x: pPos.x, z: pPos.z };
+              spawned.airState = "parked";
+              spawned.status = "Sẵn sàng (Đỗ tại sân bay)";
+              const groundY = Math.max(Game.MapData.getTerrainHeight(pPos.x, pPos.z), Game.CONFIG.WATER_LEVEL);
+              spawned.y = groundY + 1.2;
+              spawned.mesh.position.set(pPos.x, spawned.y, pPos.z);
+            }
           }
-        }
-        if (!spawned) {
-          spawned = Game.UnitManager.spawnUnit(job.typeId, structure.x + spawnR, structure.z, structure.faction || "player", true);
+        } else {
+          // Tìm điểm xuất quân hợp lệ xung quanh công trình
+          const spawnR = (structure.radius || 12) + 8;
+          for (let attempt = 0; attempt < 16; attempt++) {
+            const a = (attempt / 16) * Math.PI * 2 + Math.random() * 0.4;
+            const sx = structure.x + Math.cos(a) * spawnR;
+            const sz = structure.z + Math.sin(a) * spawnR;
+            const uSpec = Game.getUnitSpec(job.typeId);
+            if (uSpec && Game.Navigation.canMoveTo(uSpec.moveClass, sx, sz).ok) {
+              spawned = Game.UnitManager.spawnUnit(job.typeId, sx, sz, fac, true);
+              break;
+            }
+          }
+          if (!spawned) {
+            spawned = Game.UnitManager.spawnUnit(job.typeId, structure.x + spawnR, structure.z, fac, true);
+          }
         }
         if (spawned) {
           Game.SoundManager.playPlace(spawned.spec.cat);

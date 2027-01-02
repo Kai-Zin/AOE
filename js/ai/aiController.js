@@ -268,6 +268,27 @@
       const spec = Game.getUnitSpec(pickId);
       if (!spec || !this.canAfford(spec.cost)) return false;
 
+      // AI tuân thủ giới hạn sức chứa sân bay (5 tiêm kích + 5 trực thăng mỗi sân bay)
+      if (pickId === "fighter_jet" || pickId === "helicopter") {
+        const slotInfo = Game.BuildingManager.findAvailableAirfield(pickId, "enemy", null);
+        if (!slotInfo) return false;
+        const pPos = Game.BuildingManager.getAirfieldSlotWorldPos(slotInfo.airfield, pickId, slotInfo.slotIndex);
+        this.spend(spec.cost);
+        const u = Game.UnitManager.spawnUnit(pickId, pPos.x, pPos.z, "enemy", true);
+        if (u) {
+          Game.BuildingManager.assignUnitToAirfieldSlot(slotInfo.airfield, pickId, slotInfo.slotIndex, u.id);
+          u.homeAirfieldId = slotInfo.airfield.id;
+          u.parkingSlot = slotInfo.slotIndex;
+          u.parkingPos = { x: pPos.x, z: pPos.z };
+          u.airState = "parked";
+          const gy = Math.max(Game.MapData.getTerrainHeight(pPos.x, pPos.z), Game.CONFIG.WATER_LEVEL);
+          u.y = gy + 1.2;
+          u.mesh.position.set(pPos.x, u.y, pPos.z);
+          if (u.mesh && Game.FogOfWar) u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
+        }
+        return true;
+      }
+
       // Tìm điểm xuất quân hợp lệ quanh căn cứ địch
       for (let attempt = 0; attempt < 16; attempt++) {
         const a = Math.random() * Math.PI * 2;
@@ -347,6 +368,15 @@
         const tx = playerHQ.x + Math.cos(spreadAngle) * 28;
         const tz = playerHQ.z + Math.sin(spreadAngle) * 28;
 
+        if (u.spec.domain === "air") {
+          if (u.airState !== "parked") continue;
+          u.missionCenter = { x: playerHQ.x, z: playerHQ.z };
+          u.missionTimer = u.typeId === "fighter_jet" ? 16.0 : 20.0;
+          u.airState = "taking_off";
+          u.status = "Đang cất cánh tiến công";
+          sent++;
+          continue;
+        }
         const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz);
         if (path) {
           u.path = path;

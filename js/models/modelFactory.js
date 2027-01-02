@@ -90,7 +90,8 @@
         accentRed:   new THREE.MeshStandardMaterial({ color: 0xb84639, roughness: 0.55, metalness: 0.22 }),
         helmetEng:   new THREE.MeshStandardMaterial({ color: 0x9c8241, roughness: 0.65, metalness: 0.15 }),
         skinTone:    new THREE.MeshStandardMaterial({ color: 0xa68972, roughness: 0.85, metalness: 0.02 }),
-        dustSkirt:   new THREE.MeshStandardMaterial({ color: 0x595243, roughness: 0.93, metalness: 0.06 })
+        dustSkirt:   new THREE.MeshStandardMaterial({ color: 0x595243, roughness: 0.93, metalness: 0.06 }),
+        wreckCharred: new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.92, metalness: 0.25 })
       };
     },
 
@@ -441,7 +442,7 @@
       return g;
     },
 
-    addDetailedWheels: function (group, zPositions, halfTrack, radius, isDetailed) {
+    addDetailedWheels: function (group, zPositions, halfTrack, radius, isDetailed, wheelList) {
       const M = this.mats;
       const tireGeo = new THREE.CylinderGeometry(radius, radius, 0.52, isDetailed ? 14 : 10);
       tireGeo.rotateZ(Math.PI / 2);
@@ -450,16 +451,18 @@
 
       zPositions.forEach(z => {
         [-halfTrack, halfTrack].forEach(x => {
+          const wPivot = new THREE.Group();
+          wPivot.position.set(x, radius, z);
           const tire = new THREE.Mesh(tireGeo, M.rubber);
-          tire.position.set(x, radius, z);
           tire.castShadow = true;
-          group.add(tire);
+          wPivot.add(tire);
 
           if (isDetailed) {
             const rim = new THREE.Mesh(rimGeo, M.steelLight);
-            rim.position.set(x, radius, z);
-            group.add(rim);
+            wPivot.add(rim);
           }
+          group.add(wPivot);
+          if (wheelList) wheelList.push(wPivot);
         });
       });
     },
@@ -482,13 +485,14 @@
         group.add(skirt);
 
         if (isDetailed) {
-          const rwGeo = new THREE.CylinderGeometry(height * 0.34, height * 0.34, 0.72, 10);
+          const rwGeo = new THREE.CylinderGeometry(height * 0.34, height * 0.34, 0.72, 8);
           rwGeo.rotateZ(Math.PI / 2);
           for (let i = 0; i < 5; i++) {
             const wz = -length * 0.34 + (i / 4) * (length * 0.68);
             const rw = new THREE.Mesh(rwGeo, M.gunmetal);
             rw.position.set(x, height * 0.38, wz);
             group.add(rw);
+            if (group.userData && group.userData._wheels) group.userData._wheels.push(rw);
           }
         }
       });
@@ -502,47 +506,88 @@
       const suit = role === "recon" ? M.armorSlate : (role === "engineer" ? M.armorOlive : M.armorTan);
       const helmetMat = role === "engineer" ? M.helmetEng : M.armorOlive;
 
-      [-0.14, 0.14].forEach(lx => {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.09, 0.76, 7), suit);
-        leg.position.set(lx, 0.38, 0);
-        leg.castShadow = true;
-        g.add(leg);
-      });
+      // Khớp hông cho 2 chân bước luân phiên (G7)
+      const leftLeg = new THREE.Group();
+      leftLeg.position.set(-0.14, 0.76, 0);
+      const lLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.085, 0.76, 7), suit);
+      lLegMesh.position.y = -0.38;
+      lLegMesh.castShadow = true;
+      leftLeg.add(lLegMesh);
+      g.add(leftLeg);
+
+      const rightLeg = new THREE.Group();
+      rightLeg.position.set(0.14, 0.76, 0);
+      const rLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.085, 0.76, 7), suit);
+      rLegMesh.position.y = -0.38;
+      rLegMesh.castShadow = true;
+      rightLeg.add(rLegMesh);
+      g.add(rightLeg);
+
+      // Cụm thân trên (nhún theo bước chân, thở khi đứng yên, giật nhẹ khi bắn)
+      const torsoGroup = new THREE.Group();
+      torsoGroup.position.set(0, 0.76, 0);
+      g.add(torsoGroup);
 
       const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.64, 8), M.armorDark);
       torso.scale.set(1.15, 1, 0.72);
-      torso.position.y = 1.04;
+      torso.position.y = 0.28;
       torso.castShadow = true;
-      g.add(torso);
+      torsoGroup.add(torso);
 
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), M.skinTone);
-      head.position.y = 1.50;
-      g.add(head);
+      head.position.y = 0.74;
+      torsoGroup.add(head);
 
       const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62), helmetMat);
-      helmet.position.y = 1.53;
+      helmet.position.y = 0.77;
       helmet.castShadow = true;
-      g.add(helmet);
+      torsoGroup.add(helmet);
 
       if (isDetailed) {
         const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.18), role === "engineer" ? M.oilTank : M.canvas);
-        pack.position.set(0, 1.06, -0.22);
+        pack.position.set(0, 0.30, -0.22);
         pack.castShadow = true;
-        g.add(pack);
+        torsoGroup.add(pack);
       }
+
+      // Khớp vai cho 2 tay
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.28, 0.50, 0);
+      const lArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.065, 0.56, 6), suit);
+      lArmMesh.position.y = -0.26;
+      lArmMesh.castShadow = true;
+      leftArm.add(lArmMesh);
+      torsoGroup.add(leftArm);
+
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.28, 0.50, 0);
+      const rArmMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.065, 0.56, 6), suit);
+      rArmMesh.position.y = -0.26;
+      rArmMesh.castShadow = true;
+      rightArm.add(rArmMesh);
+      torsoGroup.add(rightArm);
 
       if (role !== "engineer") {
         const rifle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.95, 6), M.gunmetal);
         rifle.rotation.x = Math.PI / 2 - 0.12;
-        rifle.position.set(0.22, 1.06, 0.36);
-        g.add(rifle);
-        g.userData.muzzle = this.addAnchor(g, 0.22, 1.12, 0.86);
+        rifle.position.set(-0.04, -0.22, 0.36);
+        rightArm.add(rifle);
+        g.userData.muzzle = this.addAnchor(rightArm, -0.04, -0.16, 0.86);
       } else {
-        // Dụng cụ công binh
         const tool = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.55), M.steelLight);
-        tool.position.set(0.24, 0.98, 0.25);
-        g.add(tool);
+        tool.position.set(-0.02, -0.28, 0.24);
+        rightArm.add(tool);
       }
+
+      g.userData.rig = {
+        root: g,
+        leftLeg: leftLeg,
+        rightLeg: rightLeg,
+        leftArm: leftArm,
+        rightArm: rightArm,
+        torsoGroup: torsoGroup,
+        phaseOffset: Math.random() * Math.PI * 2
+      };
 
       return g;
     },
@@ -550,14 +595,17 @@
     buildUnitGeometry: function (typeId, isDetailed) {
       const M = this.mats;
       const g = new THREE.Group();
-      const anim = { muzzleAnchors: [], bombMeshes: [], bombAnchors: [], icbmMissile: null };
+      const anim = { muzzleAnchors: [], bombMeshes: [], bombAnchors: [], icbmMissile: null, soldiers: [], wheels: [], turret: null, barrel: null, bodyGroup: null };
+      g.userData._wheels = anim.wheels;
 
       switch (typeId) {
         // 1. CÔNG BINH
         case "engineer": {
           this.addContactShadow(g, 1.7, 1.7);
-          g.add(this.createSoldierMesh(-0.55, 0.25, "engineer", isDetailed));
-          g.add(this.createSoldierMesh(0.55, -0.25, "engineer", isDetailed));
+          const e1 = this.createSoldierMesh(-0.55, 0.25, "engineer", isDetailed);
+          const e2 = this.createSoldierMesh(0.55, -0.25, "engineer", isDetailed);
+          g.add(e1, e2);
+          anim.soldiers.push(e1.userData.rig, e2.userData.rig);
           break;
         }
         // 2. BỘ BINH
@@ -567,6 +615,7 @@
           const s2 = this.createSoldierMesh(-0.9, -0.5, "infantry", isDetailed);
           const s3 = this.createSoldierMesh(0.9, -0.5, "infantry", isDetailed);
           g.add(s1, s2, s3);
+          anim.soldiers.push(s1.userData.rig, s2.userData.rig, s3.userData.rig);
           anim.muzzleAnchors.push(s1.userData.muzzle, s2.userData.muzzle, s3.userData.muzzle);
           break;
         }
@@ -576,6 +625,7 @@
           const s1 = this.createSoldierMesh(-0.55, 0.2, "recon", isDetailed);
           const s2 = this.createSoldierMesh(0.55, -0.25, "recon", isDetailed);
           g.add(s1, s2);
+          anim.soldiers.push(s1.userData.rig, s2.userData.rig);
           anim.muzzleAnchors.push(s1.userData.muzzle, s2.userData.muzzle);
           const tripod = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.36, 1.15, 6), M.gunmetal);
           tripod.position.set(0, 0.58, 0.72);
@@ -589,7 +639,7 @@
         // 4. XE CHỞ DẦU
         case "oil_truck": {
           this.addContactShadow(g, 2.2, 3.8);
-          this.addDetailedWheels(g, [-2.1, -0.8, 1.95], 1.22, 0.56, isDetailed);
+          this.addDetailedWheels(g, [-2.1, -0.8, 1.95], 1.22, 0.56, isDetailed, anim.wheels);
           const cabProfile = [[0.95, 0.78], [2.95, 0.78], [3.05, 1.55], [2.65, 2.38], [1.05, 2.38]];
           g.add(this.createSlopedHull(cabProfile, 2.08, M.armorOlive, 0.06));
           const glass = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.56, 0.14), M.glass);
@@ -607,32 +657,44 @@
           g.add(tank);
           break;
         }
-        // 5. XE TĂNG CHỦ LỰC
+        // 5. XE TĂNG CHỦ LỰC (G7: tháp pháo xoay độc lập + nòng pháo giật lùi + giảm xóc thân xe)
         case "tank": {
           this.addContactShadow(g, 2.9, 4.2);
           this.addTrackAssembly(g, 1.4, 5.8, 0.98, isDetailed);
+          const bodyGroup = new THREE.Group();
           const hullProfile = [[-2.9, 0.55], [2.45, 0.55], [3.05, 1.02], [2.05, 1.45], [-2.55, 1.48], [-2.95, 1.15]];
-          g.add(this.createSlopedHull(hullProfile, 2.35, M.armorTan, 0.07));
+          bodyGroup.add(this.createSlopedHull(hullProfile, 2.35, M.armorTan, 0.07));
+
+          const turretGroup = new THREE.Group();
+          turretGroup.position.set(0, 0, 0.05);
           const turretProfile = [[-1.55, 1.45], [1.45, 1.45], [1.85, 1.78], [1.15, 2.24], [-1.35, 2.22], [-1.75, 1.88]];
-          const turret = this.createSlopedHull(turretProfile, 1.92, M.armorTan, 0.06);
-          turret.position.z = 0.05;
-          g.add(turret);
+          turretGroup.add(this.createSlopedHull(turretProfile, 1.92, M.armorTan, 0.06));
+
+          const barrelGroup = new THREE.Group();
           const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 4.5, 10), M.gunmetal);
           barrel.rotation.x = Math.PI / 2;
-          barrel.position.set(0, 1.86, 3.6);
+          barrel.position.set(0, 1.86, 3.55);
           barrel.castShadow = true;
-          g.add(barrel);
+          barrelGroup.add(barrel);
           const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.85, 10), M.steelLight);
           bore.rotation.x = Math.PI / 2;
-          bore.position.set(0, 1.86, 3.0);
-          g.add(bore);
-          anim.muzzleAnchors.push(this.addAnchor(g, 0, 1.86, 5.9));
+          bore.position.set(0, 1.86, 2.95);
+          barrelGroup.add(bore);
+          anim.muzzleAnchors.push(this.addAnchor(barrelGroup, 0, 1.86, 5.85));
+
+          turretGroup.add(barrelGroup);
+          bodyGroup.add(turretGroup);
+          g.add(bodyGroup);
+
+          anim.bodyGroup = bodyGroup;
+          anim.turret = turretGroup;
+          anim.barrel = barrelGroup;
           break;
         }
         // 6. XE LỘI NƯỚC
         case "amphibious": {
           this.addContactShadow(g, 2.4, 3.8);
-          this.addDetailedWheels(g, [-2.1, -0.7, 0.7, 2.1], 1.32, 0.56, isDetailed);
+          this.addDetailedWheels(g, [-2.1, -0.7, 0.7, 2.1], 1.32, 0.56, isDetailed, anim.wheels);
           // Thân mũi nhọn dạng thuyền lội nước
           const hullProfile = [[-2.75, 0.65], [2.45, 0.65], [3.35, 1.35], [2.05, 1.98], [-2.55, 2.02], [-2.85, 1.45]];
           g.add(this.createSlopedHull(hullProfile, 2.28, M.armorSlate, 0.07));
@@ -650,7 +712,7 @@
         // 7. XE PHÓNG TÊN LỬA
         case "missile_launcher": {
           this.addContactShadow(g, 2.5, 4.0);
-          this.addDetailedWheels(g, [-2.2, -0.8, 0.6, 2.2], 1.36, 0.60, isDetailed);
+          this.addDetailedWheels(g, [-2.2, -0.8, 0.6, 2.2], 1.36, 0.60, isDetailed, anim.wheels);
           const cabProfile = [[1.1, 0.85], [3.1, 0.85], [3.18, 1.65], [2.75, 2.42], [1.15, 2.42]];
           g.add(this.createSlopedHull(cabProfile, 2.35, M.armorTan, 0.06));
           const glass = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.52, 0.14), M.glass);
@@ -715,7 +777,7 @@
         // 10. ICBM
         case "icbm": {
           this.addContactShadow(g, 3.4, 6.4);
-          this.addDetailedWheels(g, [-4.2, -2.6, -1.0, 0.8, 2.4, 4.0], 1.68, 0.76, isDetailed);
+          this.addDetailedWheels(g, [-4.2, -2.6, -1.0, 0.8, 2.4, 4.0], 1.68, 0.76, isDetailed, anim.wheels);
           const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.92, 10.8), M.armorDark);
           chassis.position.set(0, 1.28, 0);
           chassis.castShadow = true;
@@ -878,7 +940,12 @@
         launchAnchor: dAnim.launchAnchor || null,
         bombAnchors: dAnim.bombAnchors || [],
         bombMeshes: (dAnim.bombMeshes || []).concat(mAnim.bombMeshes || []),
-        icbmMissiles: [dAnim.icbmMissile, mAnim.icbmMissile].filter(Boolean)
+        icbmMissiles: [dAnim.icbmMissile, mAnim.icbmMissile].filter(Boolean),
+        soldiers: (dAnim.soldiers || []).concat(mAnim.soldiers || []),
+        wheels: (dAnim.wheels || []).concat(mAnim.wheels || []),
+        turrets: [dAnim.turret, mAnim.turret].filter(Boolean),
+        barrels: [dAnim.barrel, mAnim.barrel].filter(Boolean),
+        bodyGroups: [dAnim.bodyGroup, mAnim.bodyGroup].filter(Boolean)
       };
 
       return lod;
