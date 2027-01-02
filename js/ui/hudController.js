@@ -50,6 +50,11 @@
 
       this.bindEvents();
       this.renderUnitDock("build");
+      const btnQInit = document.getElementById("btn-quality");
+      if (btnQInit) {
+        const qLabels = { high: "Cao", medium: "Trung bình", low: "Thấp" };
+        btnQInit.textContent = "Đồ họa: " + (qLabels[Game.SimState.qualityLevel] || "Cao");
+      }
       this.updateResourceBar();
 
       // G6.8: Trên điện thoại, mặc định thu gọn bảng xây dựng để dành tối đa diện tích cho bản đồ 3D
@@ -456,6 +461,23 @@
       const btnSound = document.getElementById("btn-sound");
       const btnNewMatch = document.getElementById("btn-new-match");
       const btnDebugTruck = document.getElementById("btn-debug-truck");
+      const btnFullscreen = document.getElementById("btn-fullscreen");
+      if (btnFullscreen) {
+        const syncFsLabel = () => {
+          const active = Game.MenuController && Game.MenuController.isFullscreen();
+          btnFullscreen.textContent = active ? "Thoát full" : "Toàn màn";
+          btnFullscreen.classList.toggle("active", !!active);
+        };
+        btnFullscreen.addEventListener("click", () => {
+          if (Game.MenuController && Game.MenuController.toggleFullscreenMode) {
+            Game.MenuController.toggleFullscreenMode();
+          }
+          setTimeout(syncFsLabel, 120);
+        });
+        document.addEventListener("fullscreenchange", syncFsLabel);
+        document.addEventListener("webkitfullscreenchange", syncFsLabel);
+      }
+
       const btnDragMode = document.getElementById("btn-drag-mode");
       if (btnDragMode) {
         btnDragMode.addEventListener("click", () => {
@@ -523,9 +545,12 @@
       });
 
       btnQuality.addEventListener("click", () => {
-        SimState.highQuality = !SimState.highQuality;
-        btnQuality.textContent = "Đồ họa: " + (SimState.highQuality ? "Cao" : "Trung bình");
-        Game.Engine.setQuality(SimState.highQuality);
+        const order = ["high", "medium", "low"];
+        const labels = { high: "Cao", medium: "Trung bình", low: "Thấp" };
+        const idx = (order.indexOf(SimState.qualityLevel || "high") + 1) % order.length;
+        const next = order[idx];
+        btnQuality.textContent = "Đồ họa: " + labels[next];
+        Game.Engine.setQuality(next);
       });
 
       document.querySelectorAll(".dock-tab").forEach(tab => {

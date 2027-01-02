@@ -44,20 +44,20 @@
 
       ENGINEER_CARRY_CAPACITY: 40,
       ENGINEER_DELIVER_TIME: 1.0,
-      ENGINEER_WORK_RADIUS: 16.0,
+      ENGINEER_WORK_RADIUS: 21.0,
 
       TRUCK_CARRY_CAPACITY: 240,
       TRUCK_LOAD_RATE: 60,
       TRUCK_DELIVER_TIME: 1.4,
-      TRUCK_WORK_RADIUS: 18.0,
-      HQ_DELIVER_RADIUS: 22.0
+      TRUCK_WORK_RADIUS: 23.0,
+      HQ_DELIVER_RADIUS: 31.0
     },
 
     // Cấu hình xây dựng căn cứ
     BUILDING: {
       CANCEL_REFUND_RATIO: 0.75,
-      MIN_BUILDING_SPACING: 8.0,
-      ENGINEER_BUILD_MARGIN: 9.0,
+      MIN_BUILDING_SPACING: 7.0,
+      ENGINEER_BUILD_MARGIN: 10.5,
       BUILD_EFFICIENCY_CURVE: [1.0, 1.55, 1.95, 2.25]
     }
   };
@@ -67,6 +67,8 @@
     speed: 1,
     elapsedTime: 0,
     showTactical: true,
+    mapId: "desert_front",
+    qualityLevel: "high",
     highQuality: true,
     boxSelectMode: false // Mặc định chuột trái là KÉO BẢN ĐỒ (Shift+Kéo hoặc bật nút để Quét chọn)
   };

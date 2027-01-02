@@ -71,12 +71,12 @@
       const ECO = Game.CONFIG.ECONOMY;
       const placedSites = [];
 
-      let pSite = this.findRandomSite(220, 580, 14, placedSites, null, 0);
+      let pSite = this.findRandomSite(220, 580, 19, placedSites, null, 0);
       if (!pSite) pSite = { x: -40, z: 480, r: 14 };
       placedSites.push(pSite);
 
-      let eSite = this.findRandomSite(-580, -220, 14, placedSites, pSite, RTS.MIN_BASE_DISTANCE);
-      if (!eSite) eSite = this.findRandomSite(-580, 580, 14, placedSites, pSite, 520);
+      let eSite = this.findRandomSite(-580, -220, 19, placedSites, pSite, RTS.MIN_BASE_DISTANCE);
+      if (!eSite) eSite = this.findRandomSite(-580, 580, 19, placedSites, pSite, 520);
       if (!eSite) eSite = { x: 60, z: -480, r: 14 };
       placedSites.push(eSite);
 
@@ -92,7 +92,7 @@
         x: pSite.x,
         y: pY,
         z: pSite.z,
-        radius: 12,
+        radius: 18,
         hp: RTS.HQ_MAX_HP,
         maxHp: RTS.HQ_MAX_HP,
         spec: Game.getBuildingSpec("hq"),
@@ -114,21 +114,21 @@
         x: eSite.x,
         y: eY,
         z: eSite.z,
-        radius: 12,
+        radius: 18,
         hp: RTS.HQ_MAX_HP,
         maxHp: RTS.HQ_MAX_HP,
         mesh: eMesh
       };
 
-      const pOil = this.findSiteNear(pSite.x, pSite.z, 34, 68, 8, placedSites);
+      const pOil = this.findSiteNear(pSite.x, pSite.z, 46, 86, 12, placedSites);
       if (pOil) { placedSites.push(pOil); this.spawnOilField(pOil.x, pOil.z, ECO.OIL_FIELD_NEAR_RESERVE, ECO.OIL_FIELD_NEAR_MAX_RATE); }
 
-      const eOil = this.findSiteNear(eSite.x, eSite.z, 34, 68, 8, placedSites);
+      const eOil = this.findSiteNear(eSite.x, eSite.z, 46, 86, 12, placedSites);
       if (eOil) { placedSites.push(eOil); this.spawnOilField(eOil.x, eOil.z, ECO.OIL_FIELD_NEAR_RESERVE, ECO.OIL_FIELD_NEAR_MAX_RATE); }
 
       const remaining = Math.max(0, RTS.OIL_FIELDS_TOTAL - this.oilFields.length);
       for (let i = 0; i < remaining; i++) {
-        const site = this.findRandomSite(-480, 480, 8, placedSites, null, 0);
+        const site = this.findRandomSite(-480, 480, 12, placedSites, null, 0);
         if (site) {
           placedSites.push(site);
           this.spawnOilField(site.x, site.z, ECO.OIL_FIELD_MID_RESERVE, ECO.OIL_FIELD_MID_MAX_RATE);
@@ -138,17 +138,17 @@
       const count = RTS.STARTING_ENGINEERS;
       for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2 + 0.4;
-        const dist = 16;
+        const dist = 25;
         const ex = pSite.x + Math.cos(angle) * dist;
         const ez = pSite.z + Math.sin(angle) * dist;
         Game.UnitManager.spawnUnit("engineer", ex, ez, "player", true);
       }
 
       // Sinh sẵn 4 đơn vị phòng thủ ban đầu cho AI địch quanh Nhà chính địch (ẩn dưới Fog of War)
-      Game.UnitManager.spawnUnit("infantry", eSite.x - 18, eSite.z + 18, "enemy", true);
-      Game.UnitManager.spawnUnit("infantry", eSite.x + 18, eSite.z + 18, "enemy", true);
-      Game.UnitManager.spawnUnit("tank", eSite.x, eSite.z + 24, "enemy", true);
-      Game.UnitManager.spawnUnit("aa_vehicle", eSite.x - 22, eSite.z - 12, "enemy", true);
+      Game.UnitManager.spawnUnit("infantry", eSite.x - 26, eSite.z + 24, "enemy", true);
+      Game.UnitManager.spawnUnit("infantry", eSite.x + 26, eSite.z + 24, "enemy", true);
+      Game.UnitManager.spawnUnit("tank", eSite.x, eSite.z + 32, "enemy", true);
+      Game.UnitManager.spawnUnit("aa_vehicle", eSite.x - 32, eSite.z - 14, "enemy", true);
 
       Game.FogOfWar.reset();
       Game.FogOfWar.update(999);
@@ -175,7 +175,7 @@
         x: x,
         y: y,
         z: z,
-        radius: 8.0,
+        radius: 11.5,
         totalReserve: reserve,
         remaining: reserve,
         extracted: 0,

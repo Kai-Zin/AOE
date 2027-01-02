@@ -1254,3 +1254,134 @@ html, body {
     padding: 6px 8px;
   }
 }
+
+/* ==================== G8: BỘ CHỌN BẢN ĐỒ TRONG MENU CHÍNH ==================== */
+.map-selector {
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.map-selector-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #aebf99;
+  letter-spacing: 0.6px;
+  margin-bottom: 6px;
+}
+
+.map-selector-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.map-choice-btn {
+  background: rgba(42, 49, 39, 0.9);
+  border: 1px solid rgba(158, 180, 134, 0.35);
+  border-radius: 6px;
+  padding: 9px 8px;
+  color: #dce6cf;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.map-choice-btn b {
+  font-size: 12px;
+  color: #f4f7ee;
+}
+
+.map-choice-btn span {
+  font-size: 10.5px;
+  color: #a8b59c;
+}
+
+.map-choice-btn.active {
+  background: rgba(98, 122, 68, 0.92);
+  border-color: #c6e89b;
+  box-shadow: 0 0 0 1px rgba(198, 232, 155, 0.45);
+}
+
+.map-choice-btn.active span {
+  color: #eef5e3;
+}
+
+/* ==================== G9-CP2: TỐI ƯU TOÀN MÀN HÌNH ĐIỆN THOẠI (FULLSCREEN & SAFE-AREA) ==================== */
+html, body {
+  width: 100dvw;
+  height: 100dvh;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#game-canvas {
+  width: 100dvw;
+  height: 100dvh;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .top-bar {
+    top: max(4px, env(safe-area-inset-top));
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+  }
+
+  .hud-panel {
+    background: rgba(20, 25, 19, 0.78);
+    backdrop-filter: blur(4px);
+  }
+
+  /* Giữ góc trên phải gọn gàng trong chế độ toàn màn hình ngang */
+  #btn-sound {
+    display: none !important;
+  }
+
+  .hud-btn {
+    padding: 4px 7px;
+    font-size: 10.5px;
+    min-height: 26px;
+  }
+
+  /* GÓC DƯỚI BÊN TRÁI: Minimap tôn trọng vùng tai thỏ / thanh điều hướng */
+  .minimap-container {
+    left: max(6px, env(safe-area-inset-left)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    padding: 3px;
+  }
+
+  #minimap-canvas {
+    width: 92px;
+    height: 92px;
+  }
+
+  /* GÓC DƯỚI BÊN PHẢI: Nhóm quân & Hủy chọn bám sát mép an toàn */
+  .squad-bar {
+    right: max(6px, env(safe-area-inset-right)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    max-width: calc(100dvw - 122px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding: 3px 5px;
+  }
+
+  /* Thanh Xây dựng gọn ngay cạnh phải Minimap */
+  .unit-dock {
+    left: calc(108px + env(safe-area-inset-left)) !important;
+    bottom: calc(44px + env(safe-area-inset-bottom)) !important;
+    max-width: calc(100dvw - 118px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+
+  .unit-dock.collapsed {
+    left: calc(108px + env(safe-area-inset-left)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+  }
+
+  /* Bảng thông tin đơn vị / tuyển quân không đè lên góc dưới */
+  .unit-info-panel {
+    right: max(6px, env(safe-area-inset-right));
+    top: calc(38px + env(safe-area-inset-top));
+    width: 204px;
+    max-height: calc(100dvh - 108px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}

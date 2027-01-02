@@ -50,10 +50,26 @@
       // Nút trên Menu chính
       const btnStart = document.getElementById("btn-menu-start");
       const btnGuide = document.getElementById("btn-menu-guide");
+      // Bộ chọn bản đồ DESERT FRONT / Thung Lũng Sông Xanh (G8)
+      document.querySelectorAll(".map-choice-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".map-choice-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          const chosen = btn.dataset.map || "desert_front";
+          if (Game.SimState.mapId !== chosen) {
+            Game.SimState.mapId = chosen;
+            this.applySelectedMap();
+          }
+        });
+      });
+
       if (btnStart) {
         btnStart.addEventListener("click", () => {
+          const isMobile = window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+          if (isMobile) this.requestFullscreenMode();
           this.hideAllOverlays();
           this.inMainMenu = false;
+          this.applySelectedMap();
           Game.MatchManager.startNewMatch();
           this.setPaused(false);
         });
@@ -115,6 +131,53 @@
       if (btnResultMain) {
         btnResultMain.addEventListener("click", () => this.showMainMenu());
       }
+    },
+
+    isFullscreen: function () {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement);
+    },
+
+    requestFullscreenMode: function () {
+      try {
+        const el = document.documentElement;
+        if (!this.isFullscreen()) {
+          const req = el.requestFullscreen || el.webkitRequestFullscreen;
+          if (req) {
+            const p = req.call(el);
+            if (p && p.catch) p.catch(() => {});
+          }
+        }
+        if (screen.orientation && screen.orientation.lock) {
+          const lp = screen.orientation.lock("landscape");
+          if (lp && lp.catch) lp.catch(() => {});
+        }
+      } catch (e) {}
+    },
+
+    toggleFullscreenMode: function () {
+      try {
+        if (this.isFullscreen()) {
+          const ex = document.exitFullscreen || document.webkitExitFullscreen;
+          if (ex) {
+            const p = ex.call(document);
+            if (p && p.catch) p.catch(() => {});
+          }
+        } else {
+          this.requestFullscreenMode();
+        }
+      } catch (e) {}
+    },
+
+    applySelectedMap: function () {
+      const mapId = Game.SimState.mapId || "desert_front";
+      const elMapName = document.getElementById("hud-map-name");
+      if (elMapName) {
+        elMapName.textContent = mapId === "desert_front" ? "DESERT FRONT — Sa Mạc" : "Thung Lũng Sông Xanh";
+      }
+      if (Game.TerrainBuilder && Game.TerrainBuilder.rebuildForMap) Game.TerrainBuilder.rebuildForMap();
+      if (Game.PropsBuilder && Game.PropsBuilder.rebuildForMap) Game.PropsBuilder.rebuildForMap();
+      if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
+      if (Game.Minimap && Game.Minimap.bakeBase) Game.Minimap.bakeBase();
     },
 
     setPaused: function (paused) {

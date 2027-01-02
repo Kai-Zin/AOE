@@ -374,12 +374,12 @@
         const h = MapData.getTerrainHeight(sx, sz);
         const slope = MapData.getTerrainSlope(sx, sz);
         if (h < CONFIG.WATER_LEVEL + 1.8) return false;
-        if (h > 9.5) return false;
-        if (slope > 0.22) return false;
+        if (h > 11.0) return false;
+        if (slope > 0.28) return false;
         if (h < minH) minH = h;
         if (h > maxH) maxH = h;
       }
-      if (maxH - minH > 2.2) return false;
+      if (maxH - minH > 3.4) return false;
 
       for (let i = 0; i < MapData.OBSTACLES.length; i++) {
         const ob = MapData.OBSTACLES[i];

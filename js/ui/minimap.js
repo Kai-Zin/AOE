@@ -141,18 +141,23 @@
           const elev = MapData.getTerrainHeight(wx, wz);
           const idx = (py * w + px) * 4;
 
-          let r = 49, g = 60, b = 38;
+          const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
+          let r = isDesert ? 186 : 49;
+          let g = isDesert ? 156 : 60;
+          let b = isDesert ? 108 : 38;
           if (MapData.isOnBridge(wx, wz)) {
-            r = 122; g = 120; b = 112;
+            r = 128; g = 124; b = 114;
           } else if (elev < CONFIG.WATER_LEVEL + 0.15) {
-            r = 34; g = 54; b = 60;
+            r = isDesert ? 44 : 34; g = isDesert ? 82 : 54; b = isDesert ? 86 : 60;
           } else if (MapData.getRoadDistance(wx, wz) < 5.2) {
-            r = 66; g = 68; b = 68;
+            r = isDesert ? 122 : 66; g = isDesert ? 98 : 68; b = isDesert ? 68 : 68;
           } else if (elev > 15 || MapData.getTerrainSlope(wx, wz) > 0.40) {
-            r = 69; g = 75; b = 77;
+            r = isDesert ? 126 : 69; g = isDesert ? 98 : 75; b = isDesert ? 68 : 77;
           } else {
-            const shade = Math.max(-14, Math.min(22, elev * 1.4));
-            r += shade; g += shade; b += shade * 0.85;
+            const shade = Math.max(-16, Math.min(24, elev * 1.5));
+            r = Math.max(0, Math.min(255, r + shade));
+            g = Math.max(0, Math.min(255, g + shade * 0.92));
+            b = Math.max(0, Math.min(255, b + shade * 0.8));
           }
 
           img.data[idx] = r;

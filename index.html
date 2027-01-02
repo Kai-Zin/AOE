@@ -2,8 +2,12 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Chiến Trường 3D — RTS Quân Sự</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#1c211b" />
+  <title>Chiến Trường 3D — RTS Quân Sự (G9)</title>
   <script>
     // Chỉ nạp manifest.json khi chạy trên web (http/https/GitHub Pages) để tránh lỗi CORS khi mở trực tiếp file://
     if (location.protocol === "http:" || location.protocol === "https:") {
@@ -28,7 +32,20 @@
     <div class="overlay-card">
       <div class="overlay-badge">CHIẾN THUẬT THỜI GIAN THỰC 3D</div>
       <h1 class="overlay-title">CHIẾN TRƯỜNG 3D</h1>
-      <p class="overlay-desc">Xây dựng căn cứ, khai thác dầu, lập tổ đội chiến thuật và phá hủy Nhà chính đối phương.</p>
+      <p class="overlay-desc">Xây dựng căn cứ, khai thác dầu, lập tổ đội chiến thuật và phá hủy toàn bộ lực lượng đối phương.</p>
+      <div class="map-selector" id="map-selector">
+        <div class="map-selector-label">CHỌN BẢN ĐỒ CHIẾN TRƯỜNG:</div>
+        <div class="map-selector-grid">
+          <button type="button" class="map-choice-btn active" data-map="desert_front">
+            <b>DESERT FRONT</b>
+            <span>Sa Mạc & Nhà Bỏ Hoang (G9)</span>
+          </button>
+          <button type="button" class="map-choice-btn" data-map="green_valley">
+            <b>THUNG LŨNG SÔNG XANH</b>
+            <span>Bản đồ Đồng Bằng &amp; Rừng</span>
+          </button>
+        </div>
+      </div>
       <div class="overlay-buttons">
         <button class="overlay-btn primary" id="btn-menu-start">Bắt đầu trận mới</button>
         <button class="overlay-btn" id="btn-menu-guide">Hướng dẫn chơi</button>
@@ -100,9 +117,9 @@
   <!-- Thanh điều khiển phía trên -->
   <div class="top-bar">
     <div class="hud-panel map-title-box">
-      <span class="badge-stage">RTS • G5</span>
+      <span class="badge-stage">RTS • G9</span>
       <div>
-        <div class="map-name">Thung Lũng Sông Xanh</div>
+        <div class="map-name" id="hud-map-name">DESERT FRONT — Sa Mạc</div>
         <div class="map-sub" id="hq-status-bar">Nhà chính: 2000/2000 HP • Công binh: 4 • Xe dầu: 0</div>
       </div>
     </div>
@@ -132,6 +149,7 @@
     </div>
 
     <div class="hud-panel right-tools">
+      <button class="hud-btn" id="btn-fullscreen" title="Bật / Tắt chế độ toàn màn hình">Toàn màn</button>
       <button class="hud-btn" id="btn-open-menu" title="Mở Menu Tạm dừng / Hướng dẫn">Menu</button>
       <button class="hud-btn" id="btn-drag-mode" title="Chuyển giữa Kéo bản đồ và Quét chọn nhiều lính (Hoặc giữ Shift + Kéo chuột trái)">Chế độ: Kéo map</button>
       <button class="hud-btn active" id="btn-new-match" title="Tạo trận mới với vị trí căn cứ và mỏ dầu ngẫu nhiên">Trận mới</button>

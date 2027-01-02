@@ -8,40 +8,61 @@
     bombs: [],
     puffs: [],
     sparks: [],
+    debris: [],
+    shockwaves: [],
     flashes: [],
     wrecks: [],
     corpses: [],
     tracers: [],
-    MAX_WRECKS: 14,
-    MAX_CORPSES: 18,
-    smokeTex: null,
+    scars: [],
+
+    blackSmokeTex: null,
+    sandDustTex: null,
+    graySmokeTex: null,
+    gunSmokeTex: null,
     fireTex: null,
-    dustTex: null,
+    ringTex: null,
 
     init: function () {
       this.projectiles = [];
       this.bombs = [];
       this.puffs = [];
       this.sparks = [];
+      this.debris = [];
+      this.shockwaves = [];
       this.flashes = [];
       this.wrecks = [];
       this.corpses = [];
       this.tracers = [];
+      this.scars = [];
 
-      // Texture tròn mềm có viền mờ dần -> không bao giờ bị ô vuông ở mọi mức zoom
-      this.smokeTex = this.makeTex("rgba(42, 44, 42, 0.72)", "rgba(85, 88, 84, 0.26)");
-      this.fireTex  = this.makeTex("rgba(255, 205, 110, 0.96)", "rgba(225, 85, 22, 0.42)");
-      this.dustTex  = this.makeTex("rgba(115, 106, 88, 0.72)", "rgba(92, 85, 70, 0.24)");
+      // 5 loại kết cấu hạt khác nhau (không còn khói 1 màu trắng sữa)
+      this.blackSmokeTex = this.makeSmokeTex("rgba(16, 17, 16, 0.88)", "rgba(38, 40, 38, 0.42)");
+      this.sandDustTex   = this.makeSmokeTex("rgba(182, 148, 102, 0.78)", "rgba(148, 118, 78, 0.28)");
+      this.graySmokeTex  = this.makeSmokeTex("rgba(105, 104, 100, 0.76)", "rgba(82, 82, 78, 0.28)");
+      this.gunSmokeTex   = this.makeSmokeTex("rgba(195, 198, 192, 0.62)", "rgba(135, 138, 132, 0.22)");
+      this.fireTex       = this.makeTex("rgba(255, 228, 145, 0.98)", "rgba(235, 88, 18, 0.48)");
+      this.ringTex       = this.makeRingTex();
+    },
+
+    getLimits: function () {
+      const q = (Game.SimState && Game.SimState.qualityLevel) || "high";
+      if (q === "low") {
+        return { puffs: 65, sparks: 22, debris: 12, shockwaves: 4, wrecks: 6, corpses: 8, scars: 16 };
+      }
+      if (q === "medium") {
+        return { puffs: 115, sparks: 42, debris: 26, shockwaves: 8, wrecks: 10, corpses: 12, scars: 28 };
+      }
+      return { puffs: 185, sparks: 72, debris: 46, shockwaves: 12, wrecks: 14, corpses: 18, scars: 42 };
     },
 
     makeTex: function (c1, c2) {
       const c = document.createElement("canvas");
-      c.width = 64;
-      c.height = 64;
+      c.width = 64; c.height = 64;
       const ctx = c.getContext("2d");
       const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
       g.addColorStop(0, c1);
-      g.addColorStop(0.48, c2);
+      g.addColorStop(0.45, c2);
       g.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 64, 64);
@@ -50,12 +71,61 @@
       return tex;
     },
 
+    // Kết cấu khói đa cụm mềm có thể tích, không phẳng như 1 hình tròn đều
+    makeSmokeTex: function (c1, c2) {
+      const c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext("2d");
+      const blobs = [[32, 32, 24], [24, 28, 17], [40, 30, 16], [30, 40, 17], [38, 38, 15]];
+      blobs.forEach(b => {
+        const g = ctx.createRadialGradient(b[0], b[1], 1, b[0], b[1], b[2]);
+        g.addColorStop(0, c1);
+        g.addColorStop(0.55, c2);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 64, 64);
+      });
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    },
+
+    makeRingTex: function () {
+      const c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext("2d");
+      const g = ctx.createRadialGradient(32, 32, 12, 32, 32, 31);
+      g.addColorStop(0.0, "rgba(195, 168, 126, 0)");
+      g.addColorStop(0.55, "rgba(195, 168, 126, 0.55)");
+      g.addColorStop(0.82, "rgba(170, 145, 108, 0.28)");
+      g.addColorStop(1.0, "rgba(170, 145, 108, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    },
+
     spawnPuff: function (pos, kind, scale, life, vx, vy, vz) {
-      const tex = kind === "fire" ? this.fireTex : (kind === "dust" ? this.dustTex : this.smokeTex);
+      const lim = this.getLimits();
+      while (this.puffs.length >= lim.puffs) {
+        const old = this.puffs.shift();
+        Game.Engine.scene.remove(old.sprite);
+        old.sprite.material.dispose();
+      }
+
+      let tex = this.blackSmokeTex;
+      let baseOp = 0.58;
+      if (kind === "fire") { tex = this.fireTex; baseOp = 0.94; }
+      else if (kind === "dust") { tex = this.sandDustTex; baseOp = 0.62; }
+      else if (kind === "gray") { tex = this.graySmokeTex; baseOp = 0.60; }
+      else if (kind === "gun") { tex = this.gunSmokeTex; baseOp = 0.48; }
+      else if (kind === "black" || kind === "smoke") { tex = this.blackSmokeTex; baseOp = 0.64; }
+
       const mat = new THREE.SpriteMaterial({
         map: tex,
         transparent: true,
-        opacity: kind === "fire" ? 0.9 : 0.52,
+        opacity: baseOp,
         depthWrite: false
       });
       const sp = new THREE.Sprite(mat);
@@ -68,6 +138,7 @@
         age: 0,
         life: life,
         baseScale: scale,
+        baseOp: baseOp,
         vx: vx !== undefined ? vx : (Math.random() - 0.5) * 1.6,
         vy: vy !== undefined ? vy : 1.8,
         vz: vz !== undefined ? vz : (Math.random() - 0.5) * 1.6,
@@ -75,13 +146,57 @@
       });
     },
 
-    // 1. HIỆU ỨNG BẮN ĐÚNG TẠI ĐẦU NÒNG (chớp lửa ngắn + tia lửa + khói tan dần)
+    spawnShockwave: function (pos, maxRadius, life) {
+      const lim = this.getLimits();
+      if (this.shockwaves.length >= lim.shockwaves) return;
+      const geo = new THREE.PlaneGeometry(2, 2);
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.ringTex,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(pos.x, pos.y + 0.35, pos.z);
+      Game.Engine.scene.add(mesh);
+      this.shockwaves.push({ mesh: mesh, age: 0, life: life || 0.65, maxRadius: maxRadius || 12 });
+    },
+
+    spawnDebrisBurst: function (pos, count, power, colorHex) {
+      const lim = this.getLimits();
+      const scene = Game.Engine.scene;
+      const geo = new THREE.DodecahedronGeometry(0.45, 0);
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex || 0x45413b, roughness: 0.95, flatShading: true });
+      for (let i = 0; i < count; i++) {
+        if (this.debris.length >= lim.debris) break;
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(pos.x, pos.y + 1.0, pos.z);
+        const sc = 0.5 + Math.random() * 1.1;
+        m.scale.set(sc, sc * 0.65, sc);
+        scene.add(m);
+        const a = Math.random() * Math.PI * 2;
+        const spd = power * (0.45 + Math.random() * 0.75);
+        this.debris.push({
+          mesh: m,
+          vx: Math.cos(a) * spd,
+          vy: power * (0.65 + Math.random() * 0.6),
+          vz: Math.sin(a) * spd,
+          rx: (Math.random() - 0.5) * 9,
+          ry: (Math.random() - 0.5) * 9,
+          age: 0,
+          life: 1.4 + Math.random() * 0.9
+        });
+      }
+    },
+
+    // 1. HIỆU ỨNG BẮN ĐẦU NÒNG (chớp lửa + tia lửa + khói thuốc súng trắng xám)
     spawnMuzzleFlash: function (worldPos, forwardDir, heavy) {
       const scene = Game.Engine.scene;
       const dir = forwardDir.clone().normalize();
-      const s = heavy ? 1.0 : 0.42;
+      const s = heavy ? 1.15 : 0.45;
 
-      // Chớp lửa ngắn tại đúng đầu nòng
       const flashMat = new THREE.SpriteMaterial({
         map: this.fireTex,
         transparent: true,
@@ -89,29 +204,27 @@
         depthWrite: false
       });
       const flash = new THREE.Sprite(flashMat);
-      flash.position.copy(worldPos).addScaledVector(dir, 0.25 * s);
-      flash.scale.set(2.4 * s, 2.4 * s, 1);
+      flash.position.copy(worldPos).addScaledVector(dir, 0.35 * s);
+      flash.scale.set(2.8 * s, 2.8 * s, 1);
       scene.add(flash);
 
-      // Ánh sáng chớp ngắn
-      const light = new THREE.PointLight(0xffaa44, heavy ? 2.4 : 1.1, heavy ? 18 : 9, 2);
+      const light = new THREE.PointLight(0xffaa44, heavy ? 2.6 : 1.0, heavy ? 22 : 10, 2);
       light.position.copy(worldPos);
       scene.add(light);
+      this.flashes.push({ sprite: flash, light: light, age: 0, life: heavy ? 0.14 : 0.08 });
 
-      this.flashes.push({ sprite: flash, light: light, age: 0, life: heavy ? 0.14 : 0.09 });
-
-      // Các tia lửa bắn văng ra phía trước đầu nòng
-      const sparkCount = heavy ? 8 : 4;
-      const sparkGeo = new THREE.SphereGeometry(heavy ? 0.09 : 0.05, 5, 5);
-      const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffcc66 });
+      const lim = this.getLimits();
+      const sparkCount = heavy ? 8 : 3;
+      const sparkGeo = new THREE.SphereGeometry(heavy ? 0.11 : 0.06, 5, 5);
+      const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd266 });
 
       for (let i = 0; i < sparkCount; i++) {
+        if (this.sparks.length >= lim.sparks) break;
         const sp = new THREE.Mesh(sparkGeo, sparkMat);
         sp.position.copy(worldPos);
         scene.add(sp);
-
-        const spread = heavy ? 4.5 : 2.5;
-        const speed = heavy ? (12 + Math.random() * 10) : (8 + Math.random() * 6);
+        const spread = heavy ? 5.0 : 2.5;
+        const speed = heavy ? (14 + Math.random() * 10) : (9 + Math.random() * 6);
         this.sparks.push({
           mesh: sp,
           vx: dir.x * speed + (Math.random() - 0.5) * spread,
@@ -122,44 +235,140 @@
         });
       }
 
-      // Khói đầu nòng tan dần tự nhiên (không che khuất đơn vị)
       const smokeCount = heavy ? 4 : 2;
       for (let i = 0; i < smokeCount; i++) {
-        const p = worldPos.clone().addScaledVector(dir, (0.3 + i * 0.35) * s);
+        const p = worldPos.clone().addScaledVector(dir, (0.4 + i * 0.45) * s);
         this.spawnPuff(
           p,
-          "smoke",
-          (1.1 + i * 0.35) * s,
-          heavy ? 1.35 : 0.75,
-          dir.x * (2.2 * s) + (Math.random() - 0.5) * 0.8,
+          "gun",
+          (1.25 + i * 0.4) * s,
+          heavy ? 1.15 : 0.55,
+          dir.x * (2.6 * s) + (Math.random() - 0.5) * 0.9,
           0.9 + Math.random() * 0.7,
-          dir.z * (2.2 * s) + (Math.random() - 0.5) * 0.8
+          dir.z * (2.6 * s) + (Math.random() - 0.5) * 0.9
         );
       }
     },
 
-    // 2. HOẠT ẢNH THẢ BOM 3D CỦA TIÊM KÍCH (đồng bộ tọa độ mục tiêu & chỉ gây sát thương khi va chạm)
+    // 1.5 ĐẠN SÚNG BỘ BINH (vệt đạn bay nhìn thấy + tia lửa/bụi nhỏ khi trúng mục tiêu)
+    spawnBulletTracer: function (startPos, endPos, hitMetal) {
+      const scene = Game.Engine.scene;
+      const dir = endPos.clone().sub(startPos);
+      const len = Math.max(0.5, Math.min(3.5, dir.length() * 0.25));
+      const geo = new THREE.CylinderGeometry(0.05, 0.05, len, 5);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffe488, transparent: true, opacity: 0.9 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(startPos);
+      mesh.lookAt(endPos);
+      scene.add(mesh);
+
+      const dist = startPos.distanceTo(endPos);
+      const duration = Math.max(0.07, Math.min(0.22, dist / 260));
+      this.tracers.push({
+        mesh: mesh,
+        startPos: startPos.clone(),
+        endPos: endPos.clone(),
+        arc: 0,
+        age: 0,
+        duration: duration,
+        onImpact: () => {
+          this.spawnPuff(endPos, hitMetal ? "fire" : "dust", hitMetal ? 0.9 : 1.1, 0.28, (Math.random() - 0.5) * 1.2, 1.0, (Math.random() - 0.5) * 1.2);
+        }
+      });
+    },
+
+    // 1.6 ĐẠN PHÁO XE TĂNG 3D BAY CÓ VỆT KHÓI & GÂY SÁT THƯƠNG KHI VA CHẠM (G9)
+    spawnCannonShell: function (startPos, targetObj, onImpact) {
+      const scene = Game.Engine.scene;
+      const geo = new THREE.CylinderGeometry(0.16, 0.20, 1.8, 6);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffd058 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(startPos);
+      const endPos = new THREE.Vector3(targetObj.x, (targetObj.y || 0) + 1.8, targetObj.z);
+      mesh.lookAt(endPos);
+      scene.add(mesh);
+
+      const dist = startPos.distanceTo(endPos);
+      const duration = Math.max(0.14, Math.min(0.52, dist / 165));
+      this.tracers.push({
+        mesh: mesh,
+        startPos: startPos.clone(),
+        endPos: endPos,
+        targetObj: targetObj,
+        arc: Math.min(4.5, dist * 0.045),
+        hasSmoke: true,
+        smokeTimer: 0,
+        age: 0,
+        duration: duration,
+        onImpact: (hitPos) => {
+          this.spawnLayeredExplosion(hitPos, "small", false);
+          if (onImpact) onImpact(hitPos);
+        }
+      });
+    },
+
+    // 1.7 TÊN LỬA PHÁO PHẢN LỰC MLRS 3D BAY VÒNG CUNG ĐẾN MỤC TIÊU (G9)
+    spawnTacticalRocket: function (startPos, targetPos, onImpact) {
+      const scene = Game.Engine.scene;
+      const group = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd9ddd4, roughness: 0.45, metalness: 0.35 });
+      const noseMat = new THREE.MeshStandardMaterial({ color: 0xb83824, roughness: 0.45 });
+      const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb338, transparent: true, opacity: 0.94 });
+
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.4, 8), bodyMat);
+      cyl.position.y = 2.2;
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.3, 8), noseMat);
+      nose.position.y = 5.05;
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.30, 2.4, 6), flameMat);
+      flame.rotation.x = Math.PI;
+      flame.position.y = -1.2;
+      group.add(cyl, nose, flame);
+      group.position.copy(startPos);
+      scene.add(group);
+
+      const endY = Math.max(Game.MapData.getTerrainHeight(targetPos.x, targetPos.z), Game.CONFIG.WATER_LEVEL);
+      const p0 = startPos.clone();
+      const p3 = new THREE.Vector3(targetPos.x, endY, targetPos.z);
+      const dist = Math.hypot(p3.x - p0.x, p3.z - p0.z);
+      const peakH = Math.max(24, Math.min(58, dist * 0.32));
+      const p1 = new THREE.Vector3(p0.x + (p3.x - p0.x) * 0.25, Math.max(p0.y, endY) + peakH, p0.z + (p3.z - p0.z) * 0.25);
+      const p2 = new THREE.Vector3(p0.x + (p3.x - p0.x) * 0.75, Math.max(p0.y, endY) + peakH * 0.85, p0.z + (p3.z - p0.z) * 0.75);
+      const duration = Math.max(1.1, Math.min(2.8, dist / 65));
+
+      this.projectiles.push({
+        mesh: group,
+        flame: flame,
+        ballistic: true,
+        isRocket: true,
+        p0: p0, p1: p1, p2: p2, p3: p3,
+        age: 0,
+        duration: duration,
+        trailTimer: 0,
+        onImpact: (hitPos) => {
+          this.spawnLayeredExplosion(hitPos, "medium", false);
+          if (onImpact) onImpact(hitPos);
+        }
+      });
+    },
+
+    // 2. BOM RƠI 3D CỦA TIÊM KÍCH
     dropBomb: function (worldPos, forwardDir, targetPos, onImpact) {
       const scene = Game.Engine.scene;
       const g = new THREE.Group();
-
       const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b4238, roughness: 0.65, metalness: 0.35 });
       const finMat  = new THREE.MeshStandardMaterial({ color: 0x282c2b, roughness: 0.55, metalness: 0.45 });
 
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 2.2, 8), bodyMat);
       body.rotation.x = Math.PI / 2;
-      g.add(body);
-
       const nose = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), bodyMat);
       nose.position.z = 1.1;
-      g.add(nose);
-
       const fin1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.07, 0.5), finMat);
       fin1.position.z = -0.95;
       const fin2 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.9, 0.5), finMat);
       fin2.position.z = -0.95;
-      g.add(fin1, fin2);
-
+      g.add(body, nose, fin1, fin2);
       g.position.copy(worldPos);
       scene.add(g);
 
@@ -174,72 +383,46 @@
         vy = 0;
       } else {
         const dir = forwardDir.clone().normalize();
-        vx = dir.x * 16;
-        vy = -2.0;
-        vz = dir.z * 16;
+        vx = dir.x * 16; vy = -2.0; vz = dir.z * 16;
       }
 
-      this.bombs.push({
-        mesh: g,
-        vx: vx,
-        vy: vy,
-        vz: vz,
-        gravity: gravity,
-        onImpact: onImpact || null
-      });
+      this.bombs.push({ mesh: g, vx: vx, vy: vy, vz: vz, gravity: gravity, onImpact: onImpact || null });
     },
 
-    // 2.5 TÊN LỬA ICBM 3D CỠ LỚN — BAY QUỸ ĐẠO BEZIER 3D RÕ NÉT TỪ BỆ PHÓNG ĐẾN MỤC TIÊU (G6.9)
+    // 2.5 TÊN LỬA ICBM 3D CỠ LỚN QUỸ ĐẠO BEZIER BẬC 3
     launchBallisticICBM: function (startPos, targetPos, onImpact) {
       const scene = Game.Engine.scene;
       const group = new THREE.Group();
 
-      // Mô hình tên lửa ICBM cỡ lớn, tỷ lệ tương xứng bệ phóng, dễ nhìn từ góc nhìn chiến trường
       const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd0d4ca, roughness: 0.42, metalness: 0.35 });
       const bandMat = new THREE.MeshStandardMaterial({ color: 0x3a403a, roughness: 0.55, metalness: 0.45 });
       const coneMat = new THREE.MeshStandardMaterial({ color: 0xc23b22, roughness: 0.45, metalness: 0.25 });
       const finMat  = new THREE.MeshStandardMaterial({ color: 0x2c3030, roughness: 0.50, metalness: 0.55 });
-      const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.92 });
+      const flameMat = new THREE.MeshBasicMaterial({ color: 0xffaa33, transparent: true, opacity: 0.94 });
 
-      // Thân chính (chiều dài 21m, bán kính ~1.75m)
       const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.80, 21.0, 14), bodyMat);
-      cyl.position.y = 10.5;
-      cyl.castShadow = true;
-      group.add(cyl);
-
-      // Vòng sọc nhận diện thân tên lửa
+      cyl.position.y = 10.5; cyl.castShadow = true;
       const band = new THREE.Mesh(new THREE.CylinderGeometry(1.74, 1.74, 2.6, 14), bandMat);
       band.position.y = 14.5;
-      group.add(band);
-
-      // Đầu đạn màu đỏ nổi bật
       const nose = new THREE.Mesh(new THREE.ConeGeometry(1.65, 5.4, 14), coneMat);
-      nose.position.y = 23.7;
-      nose.castShadow = true;
-      group.add(nose);
-
-      // 4 cánh đuôi ổn định
+      nose.position.y = 23.7; nose.castShadow = true;
       const fin1 = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.8, 0.38), finMat);
       fin1.position.y = 2.0;
       const fin2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.8, 6.8), finMat);
       fin2.position.y = 2.0;
-      group.add(fin1, fin2);
-
-      // Ngọn lửa phụt 3D ở đuôi tên lửa
       const flame = new THREE.Mesh(new THREE.ConeGeometry(1.45, 7.5, 10), flameMat);
       flame.rotation.x = Math.PI;
       flame.position.y = -3.8;
-      group.add(flame);
+      group.add(cyl, band, nose, fin1, fin2, flame);
 
       group.position.copy(startPos);
       scene.add(group);
 
-      // Khói lửa xung kích tại bệ phóng
       for (let i = 0; i < 12; i++) {
         const p = startPos.clone();
         p.x += (Math.random() - 0.5) * 7.5;
         p.z += (Math.random() - 0.5) * 7.5;
-        this.spawnPuff(p, i < 4 ? "fire" : "smoke", 6.0, 2.4, (Math.random() - 0.5) * 4.0, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 4.0);
+        this.spawnPuff(p, i < 4 ? "fire" : "dust", 6.2, 2.4, (Math.random() - 0.5) * 4.0, 2.5 + Math.random() * 2, (Math.random() - 0.5) * 4.0);
       }
 
       const endY = Math.max(Game.MapData.getTerrainHeight(targetPos.x, targetPos.z), Game.CONFIG.WATER_LEVEL);
@@ -247,37 +430,25 @@
       const p3 = new THREE.Vector3(targetPos.x, endY, targetPos.z);
       const dist = Math.hypot(p3.x - p0.x, p3.z - p0.z);
 
-      // Quỹ đạo Bezier bậc 3: bay lên cao -> lượn hướng mục tiêu -> lao xuống mặt đất (đủ chậm để quan sát rõ)
       const peakHeight = Math.max(68, Math.min(115, dist * 0.36 + 32));
-      const p1 = new THREE.Vector3(
-        p0.x + (p3.x - p0.x) * 0.14,
-        Math.max(p0.y, endY) + peakHeight,
-        p0.z + (p3.z - p0.z) * 0.14
-      );
-      const p2 = new THREE.Vector3(
-        p0.x + (p3.x - p0.x) * 0.78,
-        Math.max(p0.y, endY) + peakHeight * 0.92,
-        p0.z + (p3.z - p0.z) * 0.78
-      );
+      const p1 = new THREE.Vector3(p0.x + (p3.x - p0.x) * 0.14, Math.max(p0.y, endY) + peakHeight, p0.z + (p3.z - p0.z) * 0.14);
+      const p2 = new THREE.Vector3(p0.x + (p3.x - p0.x) * 0.78, Math.max(p0.y, endY) + peakHeight * 0.92, p0.z + (p3.z - p0.z) * 0.78);
       const duration = Math.max(3.6, Math.min(7.5, dist / 46));
 
       this.projectiles.push({
         mesh: group,
         flame: flame,
         ballistic: true,
-        p0: p0,
-        p1: p1,
-        p2: p2,
-        p3: p3,
+        isICBM: true,
+        p0: p0, p1: p1, p2: p2, p3: p3,
         age: 0,
         duration: duration,
-        isICBM: true,
         trailTimer: 0,
         onImpact: onImpact || null
       });
     },
 
-    // 2.6 TÊN LỬA PHÒNG KHÔNG 3D DẪN ĐƯỜNG ĐÁNH CHẶN MỤC TIÊU TRÊN KHÔNG (G6.9)
+    // 2.6 TÊN LỬA PHÒNG KHÔNG 3D DẪN ĐƯỜNG ĐÁNH CHẶN TRÊN KHÔNG
     launchHomingAAMissile: function (startPos, targetUnit, onImpact) {
       const scene = Game.Engine.scene;
       const group = new THREE.Group();
@@ -289,28 +460,20 @@
 
       const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 6.2, 10), bodyMat);
       cyl.position.y = 3.1;
-      group.add(cyl);
-
       const nose = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.8, 10), noseMat);
       nose.position.y = 7.1;
-      group.add(nose);
-
       const fin1 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.2, 0.14), finMat);
       fin1.position.y = 0.8;
       const fin2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 2.1), finMat);
       fin2.position.y = 0.8;
-      group.add(fin1, fin2);
-
       const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.8, 8), flameMat);
       flame.rotation.x = Math.PI;
       flame.position.y = -1.4;
-      group.add(flame);
+      group.add(cyl, nose, fin1, fin2, flame);
 
       group.position.copy(startPos);
       scene.add(group);
-
-      // Khói phóng ban đầu tại bệ phóng
-      this.spawnPuff(startPos.clone(), "smoke", 2.6, 1.1, 0, 1.2, 0);
+      this.spawnPuff(startPos.clone(), "gun", 2.8, 1.1, 0, 1.2, 0);
 
       this.projectiles.push({
         mesh: group,
@@ -318,8 +481,8 @@
         homingAA: true,
         targetUnit: targetUnit,
         lastTargetPos: new THREE.Vector3(targetUnit.x, targetUnit.y, targetUnit.z),
-        vel: new THREE.Vector3(0, 34, 0), // Bay lên trước rồi chuyển hướng bám mục tiêu trên không
-        speed: 62,
+        vel: new THREE.Vector3(0, 34, 0),
+        speed: 64,
         age: 0,
         maxAge: 6.5,
         trailTimer: 0,
@@ -327,177 +490,101 @@
       });
     },
 
-    // Hiệu ứng nổ trên không khi tên lửa phòng không đánh chặn máy bay (không nổ dưới mặt đất)
+    // 3. VỤ NỔ ĐA LỚP CHUẨN DEFILADE (Small / Medium / Large, phân biệt nổ trên không & mặt đất/sa mạc)
+    spawnLayeredExplosion: function (pos, tier, isAir) {
+      const scene = Game.Engine.scene;
+      const isLarge = tier === "large";
+      const isSmall = tier === "small";
+      const scaleMult = isLarge ? 1.85 : (isSmall ? 0.62 : 1.12);
+
+      // Lớp 1: Lõi lửa sáng + Ánh sáng cục bộ
+      const flashMat = new THREE.SpriteMaterial({
+        map: this.fireTex,
+        transparent: true,
+        opacity: 0.98,
+        depthWrite: false
+      });
+      const flash = new THREE.Sprite(flashMat);
+      flash.position.set(pos.x, pos.y + (isAir ? 0 : 1.6 * scaleMult), pos.z);
+      flash.scale.set(7.2 * scaleMult, 7.2 * scaleMult, 1);
+      scene.add(flash);
+
+      const light = new THREE.PointLight(0xff9238, 3.4 * scaleMult, 34 * scaleMult, 2);
+      light.position.set(pos.x, pos.y + (isAir ? 0 : 3.2), pos.z);
+      scene.add(light);
+      this.flashes.push({ sprite: flash, light: light, age: 0, life: isLarge ? 0.42 : 0.24 });
+
+      // Lớp 2: Quầng lửa cam đỏ
+      const fireCount = isLarge ? 6 : (isSmall ? 2 : 4);
+      for (let i = 0; i < fireCount; i++) {
+        const p = pos.clone();
+        p.x += (Math.random() - 0.5) * 3.8 * scaleMult;
+        p.y += (isAir ? (Math.random() - 0.5) * 2.5 : 1.0 + Math.random() * 2.2 * scaleMult);
+        p.z += (Math.random() - 0.5) * 3.8 * scaleMult;
+        this.spawnPuff(p, "fire", (2.8 + Math.random() * 1.6) * scaleMult, 0.55 + Math.random() * 0.35, (Math.random() - 0.5) * 3.5, isAir ? (Math.random() - 0.5) * 2 : 3.2 * scaleMult, (Math.random() - 0.5) * 3.5);
+      }
+
+      // Lớp 3: Sóng bụi lan rộng + Bụi cát/đất hất tung + Cột khói đen cuộn lên
+      if (!isAir) {
+        this.spawnShockwave(pos, 11 * scaleMult, isLarge ? 0.95 : 0.62);
+        const dustCount = isLarge ? 8 : (isSmall ? 3 : 5);
+        for (let i = 0; i < dustCount; i++) {
+          const p = pos.clone();
+          p.x += (Math.random() - 0.5) * 4.5 * scaleMult;
+          p.y += 0.8 + Math.random() * 1.5;
+          p.z += (Math.random() - 0.5) * 4.5 * scaleMult;
+          this.spawnPuff(p, "dust", (3.2 + Math.random() * 1.8) * scaleMult, 1.8 + Math.random() * 0.9, (Math.random() - 0.5) * 5.2, 3.6 * scaleMult + Math.random() * 2.5, (Math.random() - 0.5) * 5.2);
+        }
+        // Lớp 4: Mảnh vỡ 3D văng ra theo trọng lực
+        this.spawnDebrisBurst(pos, isLarge ? 10 : (isSmall ? 3 : 6), isLarge ? 18 : 11, 0x3b3630);
+        // Lớp 5: Hố bom / vết cháy trên mặt đất (KHÔNG tạo khi nổ trên không!)
+        this.spawnBattleScar(pos.x, pos.z, 3.8 * scaleMult, false, 0);
+      }
+
+      // Khói đen / xám bốc lên thành cột
+      const smokeCount = isLarge ? 8 : (isSmall ? 2 : 5);
+      for (let i = 0; i < smokeCount; i++) {
+        const p = pos.clone();
+        p.x += (Math.random() - 0.5) * 3.0 * scaleMult;
+        p.y += (isAir ? (Math.random() - 0.5) * 2.5 : 1.8 * scaleMult);
+        p.z += (Math.random() - 0.5) * 3.0 * scaleMult;
+        this.spawnPuff(p, "black", (3.4 + Math.random() * 1.8) * scaleMult, 2.4 + Math.random() * 1.2, (Math.random() - 0.5) * 2.6, isAir ? (Math.random() - 0.5) * 2 : 4.2 * scaleMult, (Math.random() - 0.5) * 2.6);
+      }
+
+      Game.SoundManager.playExplosion();
+    },
+
     spawnAirExplosion: function (pos) {
-      const scene = Game.Engine.scene;
-
-      const flashMat = new THREE.SpriteMaterial({
-        map: this.fireTex,
-        transparent: true,
-        opacity: 0.96,
-        depthWrite: false
-      });
-      const flash = new THREE.Sprite(flashMat);
-      flash.position.copy(pos);
-      flash.scale.set(6.0, 6.0, 1);
-      scene.add(flash);
-
-      const light = new THREE.PointLight(0xff9944, 2.8, 26, 2);
-      light.position.copy(pos);
-      scene.add(light);
-      this.flashes.push({ sprite: flash, light: light, age: 0, life: 0.22 });
-
-      for (let i = 0; i < 6; i++) {
-        const p = pos.clone();
-        p.x += (Math.random() - 0.5) * 3.5;
-        p.y += (Math.random() - 0.5) * 3.5;
-        p.z += (Math.random() - 0.5) * 3.5;
-        this.spawnPuff(
-          p,
-          i < 3 ? "fire" : "smoke",
-          2.8 + Math.random() * 1.4,
-          1.2 + Math.random() * 0.5,
-          (Math.random() - 0.5) * 4.0,
-          (Math.random() - 0.5) * 2.5,
-          (Math.random() - 0.5) * 4.0
-        );
-      }
-
-      Game.SoundManager.playExplosion();
+      this.spawnLayeredExplosion(pos, "medium", true);
     },
 
-    // Hiệu ứng nổ chạm đất (chớp lửa, bụi, khói & âm thanh giả lập)
     spawnGroundExplosion: function (pos) {
-      const scene = Game.Engine.scene;
-
-      // Chớp lửa ngắn
-      const flashMat = new THREE.SpriteMaterial({
-        map: this.fireTex,
-        transparent: true,
-        opacity: 0.96,
-        depthWrite: false
-      });
-      const flash = new THREE.Sprite(flashMat);
-      flash.position.set(pos.x, pos.y + 1.4, pos.z);
-      flash.scale.set(6.5, 6.5, 1);
-      scene.add(flash);
-
-      const light = new THREE.PointLight(0xff8833, 3.2, 28, 2);
-      light.position.set(pos.x, pos.y + 2.5, pos.z);
-      scene.add(light);
-      this.flashes.push({ sprite: flash, light: light, age: 0, life: 0.25 });
-
-      // Cụm lửa + bụi đất + khói bốc lên
-      for (let i = 0; i < 6; i++) {
-        const p = pos.clone();
-        p.x += (Math.random() - 0.5) * 3.0;
-        p.y += 0.6 + Math.random() * 1.2;
-        p.z += (Math.random() - 0.5) * 3.0;
-        this.spawnPuff(p, i < 2 ? "fire" : "dust", 2.6 + Math.random() * 1.5, 1.4 + Math.random() * 0.6, (Math.random() - 0.5) * 3.5, 2.5 + Math.random() * 2.0, (Math.random() - 0.5) * 3.5);
-      }
-      for (let i = 0; i < 5; i++) {
-        const p = pos.clone();
-        p.x += (Math.random() - 0.5) * 2.2;
-        p.y += 1.2;
-        p.z += (Math.random() - 0.5) * 2.2;
-        this.spawnPuff(p, "smoke", 3.2 + Math.random() * 1.2, 2.4 + Math.random() * 0.8, (Math.random() - 0.5) * 2.0, 3.4 + Math.random() * 1.5, (Math.random() - 0.5) * 2.0);
-      }
-
-      Game.SoundManager.playExplosion();
+      this.spawnLayeredExplosion(pos, "medium", false);
     },
 
-    // 3. PHÓNG TÊN LỬA / ICBM / ĐÁNH CHẶN 3D
+    // Giữ lại hàm cũ cho khả năng tương thích ngược
     launchMissile: function (startPos, isICBM, isInterceptor) {
-      const scene = Game.Engine.scene;
-      const group = new THREE.Group();
-
-      const bodyLen = isICBM ? 9.5 : (isInterceptor ? 3.2 : 4.2);
-      const bodyRad = isICBM ? 0.68 : (isInterceptor ? 0.18 : 0.24);
-
-      const bodyMat = new THREE.MeshStandardMaterial({
-        color: isICBM ? 0x6b7060 : 0x565c58,
-        roughness: 0.58,
-        metalness: 0.36
-      });
-      const coneMat = new THREE.MeshStandardMaterial({
-        color: isICBM ? 0x873f2c : 0x8f402e,
-        roughness: 0.54,
-        metalness: 0.30
-      });
-
-      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(bodyRad, bodyRad, bodyLen, 12), bodyMat);
-      cyl.position.y = bodyLen / 2;
-      group.add(cyl);
-
-      const nose = new THREE.Mesh(new THREE.ConeGeometry(bodyRad, bodyLen * 0.24, 12), coneMat);
-      nose.position.y = bodyLen + bodyLen * 0.12;
-      group.add(nose);
-
-      group.position.copy(startPos);
-      scene.add(group);
-
-      // Đám khói lửa xung kích tại bệ phóng
-      const burstCount = isICBM ? 12 : 6;
-      for (let i = 0; i < burstCount; i++) {
-        const p = startPos.clone();
-        p.x += (Math.random() - 0.5) * (isICBM ? 4.5 : 2.2);
-        p.z += (Math.random() - 0.5) * (isICBM ? 4.5 : 2.2);
-        this.spawnPuff(p, i < 3 ? "fire" : "smoke", isICBM ? 4.4 : 2.4, isICBM ? 2.2 : 1.4, (Math.random() - 0.5) * 3, 1.8 + Math.random() * 1.8, (Math.random() - 0.5) * 3);
+      const targetPos = new THREE.Vector3(startPos.x + (Math.random() - 0.5) * 90, startPos.y, startPos.z + (Math.random() - 0.5) * 90);
+      if (isICBM) {
+        this.launchBallisticICBM(startPos, targetPos, null);
+      } else {
+        this.spawnTacticalRocket(startPos, targetPos, null);
       }
-
-      const angle = Math.random() * Math.PI * 2;
-      const horizSpeed = isICBM ? 10 : (isInterceptor ? 36 : 26);
-      const vertSpeed = isICBM ? 24 : (isInterceptor ? 54 : 38);
-
-      this.projectiles.push({
-        mesh: group,
-        age: 0,
-        maxAge: isICBM ? 5.5 : 3.2,
-        vx: Math.cos(angle) * horizSpeed,
-        vy: vertSpeed,
-        vz: Math.sin(angle) * horizSpeed,
-        accelY: isICBM ? 16 : 12,
-        isICBM: isICBM,
-        trailTimer: 0
-      });
+      void isInterceptor;
     },
 
-    // 4. ĐẠN PHÁO BAY NHANH 3D (G7)
-    spawnShellTracer: function (startPos, targetPos) {
-      const scene = Game.Engine.scene;
-      const geo = new THREE.SphereGeometry(0.42, 6, 6);
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffd266 });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(startPos);
-      scene.add(mesh);
-
-      const dist = startPos.distanceTo(targetPos);
-      const duration = Math.max(0.12, Math.min(0.45, dist / 190));
-      this.tracers.push({
-        mesh: mesh,
-        startPos: startPos.clone(),
-        endPos: targetPos.clone(),
-        age: 0,
-        duration: duration
-      });
-    },
-
-    // 5. XÁC PHƯƠNG TIỆN CHÁY 3D TÁI SỬ DỤNG MÔ HÌNH GỐC (G7)
+    // 5. XÁC PHƯƠNG TIỆN CHÁY 3D TÁI SỬ DỤNG MÔ HÌNH GỐC
     spawnVehicleWreck: function (unit) {
       if (!unit || !unit.mesh) return;
       const scene = Game.Engine.scene;
       const charredMat = Game.ModelFactory && Game.ModelFactory.mats ? Game.ModelFactory.mats.wreckCharred : null;
 
-      // Chuyển vật liệu sang trạng thái cháy xém, giữ nguyên hình dáng gốc của từng loại xe
       if (charredMat) {
         unit.mesh.traverse(child => {
-          if (child.isMesh) {
-            child.material = charredMat;
-          }
+          if (child.isMesh) child.material = charredMat;
         });
       }
 
-      // Nghiêng nhẹ thân xe và làm lệch tháp pháo / nòng pháo như bị hư hỏng thật
       unit.mesh.rotation.z += (Math.random() - 0.5) * 0.24;
       unit.mesh.rotation.x += (Math.random() - 0.5) * 0.16;
       const anim = unit.mesh.userData.anim || {};
@@ -508,9 +595,8 @@
         });
       }
 
-      // Giới hạn số lượng xác xe trên bản đồ để tối ưu hiệu năng điện thoại
-      const maxW = (Game.SimState && !Game.SimState.highQuality) ? 8 : this.MAX_WRECKS;
-      while (this.wrecks.length >= maxW) {
+      const lim = this.getLimits();
+      while (this.wrecks.length >= lim.wrecks) {
         const oldest = this.wrecks.shift();
         scene.remove(oldest.mesh);
       }
@@ -521,20 +607,19 @@
         y: unit.y,
         z: unit.z,
         age: 0,
-        fireDuration: 14.0,
-        maxAge: 42.0,
+        fireDuration: 16.0,
+        maxAge: 46.0,
         smokeTimer: 0,
         fireTimer: 0
       });
     },
 
-    // 6. HOẠT ẢNH QUÂN NHÂN BỘ BINH NGÃ XUỐNG & NẰM LẠI MỘT KHOẢNG THỜI GIAN (G7)
+    // 6. XÁC BỘ BINH NGÃ XUỐNG
     spawnInfantryCorpse: function (unit) {
       if (!unit || !unit.mesh) return;
       const scene = Game.Engine.scene;
-
-      const maxC = (Game.SimState && !Game.SimState.highQuality) ? 10 : this.MAX_CORPSES;
-      while (this.corpses.length >= maxC) {
+      const lim = this.getLimits();
+      while (this.corpses.length >= lim.corpses) {
         const oldest = this.corpses.shift();
         scene.remove(oldest.mesh);
       }
@@ -549,10 +634,139 @@
       });
     },
 
+    // 7. VẾT HỐ BOM / VẾT CHÁY / VỆT BÁNH XÍCH XOAY ĐÚNG HƯỚNG XE CHẠY (G9)
+    spawnBattleScar: function (x, z, radius, isTrack, rotY) {
+      const scene = Game.Engine.scene;
+      const lim = this.getLimits();
+      while (this.scars.length >= lim.scars) {
+        const old = this.scars.shift();
+        scene.remove(old);
+      }
+      const gy = Math.max(Game.MapData.getTerrainHeight(x, z), Game.CONFIG.WATER_LEVEL) + 0.16;
+      const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
+
+      if (isTrack) {
+        const grp = new THREE.Group();
+        const mat = new THREE.MeshBasicMaterial({
+          color: isDesert ? 0x6e563a : 0x302b22,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false
+        });
+        const geo = new THREE.PlaneGeometry(0.95, radius * 1.45);
+        [-radius * 0.65, radius * 0.65].forEach(ox => {
+          const strip = new THREE.Mesh(geo, mat);
+          strip.rotation.x = -Math.PI / 2;
+          strip.position.x = ox;
+          grp.add(strip);
+        });
+        grp.position.set(x, gy, z);
+        grp.rotation.y = rotY || 0;
+        scene.add(grp);
+        this.scars.push(grp);
+      } else {
+        const grp = new THREE.Group();
+        const core = new THREE.Mesh(
+          new THREE.CircleGeometry(radius * 0.72, 12),
+          new THREE.MeshBasicMaterial({ color: 0x161412, transparent: true, opacity: 0.76, depthWrite: false })
+        );
+        core.rotation.x = -Math.PI / 2;
+        const rim = new THREE.Mesh(
+          new THREE.RingGeometry(radius * 0.70, radius * 1.08, 12),
+          new THREE.MeshBasicMaterial({ color: isDesert ? 0x735b3d : 0x3d382f, transparent: true, opacity: 0.56, depthWrite: false })
+        );
+        rim.rotation.x = -Math.PI / 2;
+        grp.add(core, rim);
+        grp.position.set(x, gy, z);
+        scene.add(grp);
+        this.scars.push(grp);
+      }
+    },
+
+    // 8. BỤI CÁT / ĐẤT DƯỚI XÍCH XE KHI CHẠY
+    spawnSandDustKick: function (x, y, z) {
+      if (Game.SimState && Game.SimState.qualityLevel === "low") return;
+      this.spawnPuff(
+        new THREE.Vector3(x + (Math.random() - 0.5) * 2.5, y + 0.9, z + (Math.random() - 0.5) * 2.5),
+        "dust",
+        2.3 + Math.random() * 1.1,
+        0.95,
+        (Math.random() - 0.5) * 1.5,
+        1.5,
+        (Math.random() - 0.5) * 1.5
+      );
+    },
+
+    // 8.5 HIỆU ỨNG CÔNG BINH LÀM VIỆC (TIA HÀN CÔNG TRƯỜNG / HƠI DẦU KHI KHAI THÁC) (G9-CP2)
+    spawnWorkEffect: function (pos, isWelding) {
+      if (Game.SimState && Game.SimState.qualityLevel === "low") return;
+      const scene = Game.Engine.scene;
+      if (isWelding) {
+        const lim = this.getLimits();
+        const geo = new THREE.SphereGeometry(0.09, 5, 5);
+        const mat = new THREE.MeshBasicMaterial({ color: 0xffdd77 });
+        for (let i = 0; i < 3; i++) {
+          if (this.sparks.length >= lim.sparks) break;
+          const sp = new THREE.Mesh(geo, mat);
+          sp.position.set(pos.x, pos.y + 1.4, pos.z);
+          scene.add(sp);
+          this.sparks.push({
+            mesh: sp,
+            vx: (Math.random() - 0.5) * 6.5,
+            vy: 3.5 + Math.random() * 4.0,
+            vz: (Math.random() - 0.5) * 6.5,
+            age: 0,
+            life: 0.28 + Math.random() * 0.16
+          });
+        }
+      } else {
+        this.spawnPuff(
+          new THREE.Vector3(pos.x + (Math.random() - 0.5) * 1.4, pos.y + 1.6, pos.z + (Math.random() - 0.5) * 1.4),
+          "dust",
+          1.45,
+          0.75,
+          (Math.random() - 0.5) * 0.9,
+          1.9,
+          (Math.random() - 0.5) * 0.9
+        );
+      }
+    },
+
+    // 9. CÔNG TRÌNH SỤP ĐỔ VỚI BỤI GẠCH XÁM, MẢNH VỠ & ĐỐNG ĐỔ NÁT 3D
+    spawnBuildingCollapse: function (building) {
+      if (!building) return;
+      const pos = new THREE.Vector3(building.x, building.y || 0, building.z);
+      this.spawnLayeredExplosion(pos, "large", false);
+      this.spawnDebrisBurst(pos, 10, 14, 0x7a7060);
+
+      for (let i = 0; i < 8; i++) {
+        const p = pos.clone();
+        p.x += (Math.random() - 0.5) * building.radius * 1.3;
+        p.y += 1.5 + Math.random() * 3.2;
+        p.z += (Math.random() - 0.5) * building.radius * 1.3;
+        this.spawnPuff(p, i % 2 === 0 ? "gray" : "dust", 5.0 + Math.random() * 2.2, 3.2, (Math.random() - 0.5) * 3.2, 3.8, (Math.random() - 0.5) * 3.2);
+      }
+
+      const scene = Game.Engine.scene;
+      const rubbleGroup = new THREE.Group();
+      const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x6b6254, roughness: 0.96, flatShading: true });
+      for (let i = 0; i < 8; i++) {
+        const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(1.4 + (i % 3) * 0.75, 0), rubbleMat);
+        const a = (i / 8) * Math.PI * 2;
+        const d = (i % 2 === 0 ? 0.32 : 0.68) * building.radius;
+        chunk.position.set(building.x + Math.cos(a) * d, pos.y + 0.65, building.z + Math.sin(a) * d);
+        chunk.scale.set(1.35, 0.58, 1.15);
+        chunk.castShadow = true;
+        rubbleGroup.add(chunk);
+      }
+      scene.add(rubbleGroup);
+      this.scars.push(rubbleGroup);
+    },
+
     update: function (simDt) {
       const scene = Game.Engine.scene;
 
-      // Cập nhật chớp lửa ngắn
+      // Chớp lửa & ánh sáng cục bộ
       for (let i = this.flashes.length - 1; i >= 0; i--) {
         const fl = this.flashes[i];
         fl.age += simDt;
@@ -568,7 +782,7 @@
         if (fl.light) fl.light.intensity *= (1 - t);
       }
 
-      // Cập nhật tia lửa bắn
+      // Tia lửa
       for (let i = this.sparks.length - 1; i >= 0; i--) {
         const sp = this.sparks[i];
         sp.age += simDt;
@@ -583,32 +797,69 @@
         sp.mesh.position.z += sp.vz * simDt;
       }
 
-      // Cập nhật bom rơi từ tiêm kích
+      // Mảnh vỡ 3D văng ra từ vụ nổ
+      for (let i = this.debris.length - 1; i >= 0; i--) {
+        const db = this.debris[i];
+        db.age += simDt;
+        if (db.age >= db.life) {
+          scene.remove(db.mesh);
+          this.debris.splice(i, 1);
+          continue;
+        }
+        db.vy -= 28 * simDt;
+        db.mesh.position.x += db.vx * simDt;
+        db.mesh.position.y += db.vy * simDt;
+        db.mesh.position.z += db.vz * simDt;
+        db.mesh.rotation.x += db.rx * simDt;
+        db.mesh.rotation.y += db.ry * simDt;
+        const gy = Math.max(Game.MapData.getTerrainHeight(db.mesh.position.x, db.mesh.position.z), Game.CONFIG.WATER_LEVEL);
+        if (db.mesh.position.y < gy + 0.25) {
+          db.mesh.position.y = gy + 0.25;
+          db.vy = -db.vy * 0.35;
+          db.vx *= 0.6;
+          db.vz *= 0.6;
+        }
+      }
+
+      // Sóng bụi lan rộng trên mặt đất
+      for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+        const sw = this.shockwaves[i];
+        sw.age += simDt;
+        const t = sw.age / sw.life;
+        if (t >= 1) {
+          scene.remove(sw.mesh);
+          sw.mesh.geometry.dispose();
+          sw.mesh.material.dispose();
+          this.shockwaves.splice(i, 1);
+          continue;
+        }
+        const ease = 1 - (1 - t) * (1 - t);
+        const s = 1 + ease * sw.maxRadius;
+        sw.mesh.scale.set(s, s, 1);
+        sw.mesh.material.opacity = (1 - t) * 0.72;
+      }
+
+      // Bom rơi từ tiêm kích
       for (let i = this.bombs.length - 1; i >= 0; i--) {
         const b = this.bombs[i];
         b.vy -= b.gravity * simDt;
         b.mesh.position.x += b.vx * simDt;
         b.mesh.position.y += b.vy * simDt;
         b.mesh.position.z += b.vz * simDt;
-
-        // Xoay mũi bom chúc dần xuống theo vector vận tốc rơi
         const dir = new THREE.Vector3(b.vx, b.vy, b.vz).normalize();
         b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
 
-        const groundY = Math.max(
-          Game.MapData.getTerrainHeight(b.mesh.position.x, b.mesh.position.z),
-          Game.CONFIG.WATER_LEVEL
-        );
+        const groundY = Math.max(Game.MapData.getTerrainHeight(b.mesh.position.x, b.mesh.position.z), Game.CONFIG.WATER_LEVEL);
         if (b.mesh.position.y <= groundY + 0.3) {
           const hitPos = new THREE.Vector3(b.mesh.position.x, groundY, b.mesh.position.z);
           scene.remove(b.mesh);
           this.bombs.splice(i, 1);
-          this.spawnGroundExplosion(hitPos);
+          this.spawnLayeredExplosion(hitPos, "medium", false);
           if (b.onImpact) b.onImpact(hitPos);
         }
       }
 
-      // Cập nhật tên lửa đang bay (hỗ trợ cả quỹ đạo ICBM 3D va chạm mục tiêu)
+      // Tên lửa 3D (ICBM Bezier, MLRS Rocket Bezier, Phòng không Homing)
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const pr = this.projectiles[i];
         pr.age += simDt;
@@ -617,13 +868,7 @@
           const t = Math.min(1, pr.age / pr.duration);
           const u = 1 - t;
           const prevPos = pr.mesh.position.clone();
-
-          // Công thức đường cong Bezier bậc 3: B(t) = u^3*p0 + 3*u^2*t*p1 + 3*u*t^2*p2 + t^3*p3
-          const b0 = u * u * u;
-          const b1 = 3 * u * u * t;
-          const b2 = 3 * u * t * t;
-          const b3 = t * t * t;
-
+          const b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
           const x = b0 * pr.p0.x + b1 * pr.p1.x + b2 * pr.p2.x + b3 * pr.p3.x;
           const y = b0 * pr.p0.y + b1 * pr.p1.y + b2 * pr.p2.y + b3 * pr.p3.y;
           const z = b0 * pr.p0.z + b1 * pr.p1.z + b2 * pr.p2.z + b3 * pr.p3.z;
@@ -634,25 +879,28 @@
             moveDir.normalize();
             pr.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), moveDir);
           }
-          if (pr.flame) {
-            pr.flame.scale.y = 0.85 + Math.random() * 0.45;
-          }
+          if (pr.flame) pr.flame.scale.y = 0.85 + Math.random() * 0.45;
 
           pr.trailTimer += simDt;
-          if (pr.trailTimer >= 0.04) {
+          if (pr.trailTimer >= (pr.isICBM ? 0.04 : 0.035)) {
             pr.trailTimer = 0;
-            this.spawnPuff(pr.mesh.position.clone(), "fire", 4.6, 0.36, 0, 0, 0);
-            this.spawnPuff(pr.mesh.position.clone(), "smoke", 6.4, 2.3, 0, 1.4, 0);
+            if (pr.isICBM) {
+              this.spawnPuff(pr.mesh.position.clone(), "fire", 4.6, 0.36, 0, 0, 0);
+              this.spawnPuff(pr.mesh.position.clone(), "gray", 6.4, 2.3, 0, 1.4, 0);
+            } else {
+              this.spawnPuff(pr.mesh.position.clone(), "fire", 1.6, 0.22, 0, 0, 0);
+              this.spawnPuff(pr.mesh.position.clone(), "gun", 2.4, 1.2, 0, 0.5, 0);
+            }
           }
 
           if (t >= 1) {
             const hitPos = pr.p3.clone();
             scene.remove(pr.mesh);
             this.projectiles.splice(i, 1);
-            // Vụ nổ lớn khi ICBM va chạm mặt đất
-            this.spawnGroundExplosion(hitPos);
-            this.spawnGroundExplosion(hitPos.clone().add(new THREE.Vector3(6, 0, -5)));
-            this.spawnGroundExplosion(hitPos.clone().add(new THREE.Vector3(-6, 0, 5)));
+            if (pr.isICBM) {
+              this.spawnLayeredExplosion(hitPos, "large", false);
+              this.spawnLayeredExplosion(hitPos.clone().add(new THREE.Vector3(7, 0, -5)), "medium", false);
+            }
             if (pr.onImpact) pr.onImpact(hitPos);
           }
           continue;
@@ -663,7 +911,6 @@
           const targetAlive = tUnit && tUnit.hp > 0 && Game.UnitManager && Game.UnitManager.units.indexOf(tUnit) !== -1;
 
           if (!targetAlive) {
-            // Mục tiêu đã bị tiêu diệt trước khi tên lửa tới -> tự hủy trên không, không gây sát thương sai
             const airPos = pr.mesh.position.clone();
             scene.remove(pr.mesh);
             this.projectiles.splice(i, 1);
@@ -675,7 +922,6 @@
           const toTarget = pr.lastTargetPos.clone().sub(pr.mesh.position);
           const dist = toTarget.length();
 
-          // Sau 0.25s bay lên khỏi bệ phóng, chuyển hướng bám mục tiêu trên không
           if (pr.age > 0.25 && dist > 0.01) {
             const desiredVel = toTarget.normalize().multiplyScalar(pr.speed);
             pr.vel.lerp(desiredVel, Math.min(1, simDt * 7.5));
@@ -685,53 +931,27 @@
           pr.mesh.position.addScaledVector(pr.vel, simDt);
           const dirAA = pr.vel.clone().normalize();
           pr.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirAA);
-          if (pr.flame) {
-            pr.flame.scale.y = 0.8 + Math.random() * 0.45;
-          }
+          if (pr.flame) pr.flame.scale.y = 0.8 + Math.random() * 0.45;
 
           pr.trailTimer += simDt;
           if (pr.trailTimer >= 0.035) {
             pr.trailTimer = 0;
             this.spawnPuff(pr.mesh.position.clone(), "fire", 1.8, 0.2, 0, 0, 0);
-            this.spawnPuff(pr.mesh.position.clone(), "smoke", 2.6, 1.3, 0, 0.4, 0);
+            this.spawnPuff(pr.mesh.position.clone(), "gun", 2.6, 1.3, 0, 0.4, 0);
           }
 
-          // Đánh chặn trên không khi tiếp cận mục tiêu
-          if (dist <= 6.0 || pr.age >= pr.maxAge) {
+          if (dist <= 6.2 || pr.age >= pr.maxAge) {
             const hitAirPos = pr.lastTargetPos.clone();
             scene.remove(pr.mesh);
             this.projectiles.splice(i, 1);
             this.spawnAirExplosion(hitAirPos);
-            if (dist <= 8.5 && pr.onImpact) {
-              pr.onImpact(tUnit);
-            }
+            if (dist <= 9.0 && pr.onImpact) pr.onImpact(tUnit);
           }
           continue;
         }
-
-        pr.vy += pr.accelY * simDt;
-
-        pr.mesh.position.x += pr.vx * simDt;
-        pr.mesh.position.y += pr.vy * simDt;
-        pr.mesh.position.z += pr.vz * simDt;
-
-        const dir = new THREE.Vector3(pr.vx, pr.vy, pr.vz).normalize();
-        pr.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-
-        pr.trailTimer += simDt;
-        if (pr.trailTimer >= 0.05) {
-          pr.trailTimer = 0;
-          this.spawnPuff(pr.mesh.position.clone(), "fire", pr.isICBM ? 2.8 : 1.4, 0.28, 0, 0, 0);
-          this.spawnPuff(pr.mesh.position.clone(), "smoke", pr.isICBM ? 3.8 : 2.0, 1.7, 0, 1.0, 0);
-        }
-
-        if (pr.age >= pr.maxAge) {
-          scene.remove(pr.mesh);
-          this.projectiles.splice(i, 1);
-        }
       }
 
-      // Cập nhật hạt khói/bụi/lửa
+      // Hạt khói / bụi / lửa
       for (let i = this.puffs.length - 1; i >= 0; i--) {
         const pf = this.puffs[i];
         pf.age += simDt;
@@ -745,26 +965,45 @@
         pf.sprite.position.x += pf.vx * simDt;
         pf.sprite.position.y += pf.vy * simDt;
         pf.sprite.position.z += pf.vz * simDt;
-        const sc = pf.baseScale * (1 + t * (pf.kind === "fire" ? 0.45 : 1.9));
+        const grow = pf.kind === "fire" ? 0.55 : (pf.kind === "gun" ? 1.4 : 2.1);
+        const sc = pf.baseScale * (1 + t * grow);
         pf.sprite.scale.set(sc, sc, 1);
-        pf.sprite.material.opacity = (1 - t) * (pf.kind === "fire" ? 0.85 : 0.48);
+        pf.sprite.material.opacity = (1 - t) * pf.baseOp;
       }
 
-      // Cập nhật đạn pháo bay 3D (G7)
+      // Đạn pháo & vệt đạn bộ binh bay 3D
       for (let i = this.tracers.length - 1; i >= 0; i--) {
         const tr = this.tracers[i];
         tr.age += simDt;
         const t = Math.min(1, tr.age / tr.duration);
+        if (tr.targetObj && tr.targetObj.hp > 0) {
+          tr.endPos.set(tr.targetObj.x, (tr.targetObj.y || 0) + 1.8, tr.targetObj.z);
+        }
+        const prev = tr.mesh.position.clone();
         tr.mesh.position.lerpVectors(tr.startPos, tr.endPos, t);
-        tr.mesh.position.y += 4 * 2.2 * t * (1 - t);
+        if (tr.arc) tr.mesh.position.y += 4 * tr.arc * t * (1 - t);
+        if (tr.mesh.position.distanceToSquared(prev) > 0.001) {
+          tr.mesh.lookAt(tr.mesh.position.clone().add(tr.mesh.position.clone().sub(prev)));
+        }
+        if (tr.hasSmoke) {
+          tr.smokeTimer += simDt;
+          if (tr.smokeTimer >= 0.04) {
+            tr.smokeTimer = 0;
+            this.spawnPuff(tr.mesh.position.clone(), "gun", 1.15, 0.45, 0, 0.4, 0);
+          }
+        }
         if (t >= 1) {
+          const hitPos = tr.endPos.clone();
           scene.remove(tr.mesh);
           this.tracers.splice(i, 1);
+          if (tr.onImpact) tr.onImpact(hitPos);
         }
       }
 
-      // Cập nhật xác xe cháy: lửa giảm dần -> cháy âm ỉ -> khói đen -> dọn sau 42s (G7)
-      const isHighQ = !Game.SimState || Game.SimState.highQuality;
+      // Xác xe cháy (lửa cam đỏ + tia lửa + khói đen đặc -> cháy âm ỉ)
+      const q = (Game.SimState && Game.SimState.qualityLevel) || "high";
+      const smokeInt = q === "low" ? 0.72 : (q === "medium" ? 0.48 : 0.34);
+      const fireInt  = q === "low" ? 0.52 : (q === "medium" ? 0.34 : 0.24);
       for (let i = this.wrecks.length - 1; i >= 0; i--) {
         const w = this.wrecks[i];
         w.age += simDt;
@@ -775,36 +1014,35 @@
         }
         w.smokeTimer += simDt;
         w.fireTimer += simDt;
-        const smokeInterval = isHighQ ? 0.36 : 0.65;
-        if (w.smokeTimer >= smokeInterval && w.age < w.maxAge - 4) {
+        if (w.smokeTimer >= smokeInt && w.age < w.maxAge - 4) {
           w.smokeTimer = 0;
-          const fade = Math.max(0.35, 1 - w.age / w.maxAge);
+          const fade = Math.max(0.32, 1 - w.age / w.maxAge);
           this.spawnPuff(
-            new THREE.Vector3(w.x + (Math.random() - 0.5) * 2.2, w.y + 2.4, w.z + (Math.random() - 0.5) * 2.2),
-            "smoke",
-            (2.8 + Math.random() * 1.4) * fade,
-            2.4,
-            (Math.random() - 0.5) * 1.2 + 0.8,
-            3.2,
+            new THREE.Vector3(w.x + (Math.random() - 0.5) * 2.4, w.y + 2.5, w.z + (Math.random() - 0.5) * 2.4),
+            "black",
+            (3.0 + Math.random() * 1.5) * fade,
+            2.6,
+            (Math.random() - 0.5) * 1.2 + 0.9,
+            3.4,
             (Math.random() - 0.5) * 1.2
           );
         }
-        if (w.age < w.fireDuration && w.fireTimer >= (isHighQ ? 0.24 : 0.45)) {
+        if (w.age < w.fireDuration && w.fireTimer >= fireInt) {
           w.fireTimer = 0;
-          const fireScale = (2.6 - (w.age / w.fireDuration) * 1.4);
+          const fireScale = 2.8 - (w.age / w.fireDuration) * 1.6;
           this.spawnPuff(
-            new THREE.Vector3(w.x + (Math.random() - 0.5) * 1.8, w.y + 1.8, w.z + (Math.random() - 0.5) * 1.8),
+            new THREE.Vector3(w.x + (Math.random() - 0.5) * 1.8, w.y + 1.9, w.z + (Math.random() - 0.5) * 1.8),
             "fire",
             Math.max(0.9, fireScale),
-            0.42,
+            0.44,
             (Math.random() - 0.5) * 0.8,
-            2.2,
+            2.3,
             (Math.random() - 0.5) * 0.8
           );
         }
       }
 
-      // Cập nhật xác bộ binh ngã xuống & nằm trên mặt đất (G7)
+      // Xác bộ binh ngã xuống
       for (let i = this.corpses.length - 1; i >= 0; i--) {
         const c = this.corpses[i];
         c.age += simDt;

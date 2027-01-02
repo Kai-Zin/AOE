@@ -9,33 +9,599 @@
     broadFoliage: null,
     materials: null,
 
+    propsGroup: null,
+
     init: function () {
       this.initMaterials();
-      this.buildBridges();
-      this.buildBuildings();
-      this.buildBattlefieldRuinsAndWrecks();
-      this.buildForestAndRocks();
+      this.rebuildForMap();
+    },
+
+    rebuildForMap: function () {
+      const scene = Game.Engine.scene;
+      if (this.propsGroup) {
+        scene.remove(this.propsGroup);
+      }
+      this.propsGroup = new THREE.Group();
+      scene.add(this.propsGroup);
+
+      Game.MapData.OBSTACLES.length = 0;
+      Game.MapData.FOREST_POINTS.length = 0;
+
+      // Tạm chuyển scene.add của PropsBuilder vào propsGroup để dễ dọn sạch khi đổi bản đồ
+      const origAdd = scene.add.bind(scene);
+      const grp = this.propsGroup;
+      scene.add = function () {
+        for (let i = 0; i < arguments.length; i++) grp.add(arguments[i]);
+      };
+
+      try {
+        this.buildBridges();
+        if (Game.SimState && Game.SimState.mapId === "desert_front") {
+          this.buildDesertSettlements();
+          this.buildBattlefieldRuinsAndWrecks();
+          this.buildDesertPalmsAndRocks();
+        } else {
+          this.buildBuildings();
+          this.buildBattlefieldRuinsAndWrecks();
+          this.buildForestAndRocks();
+        }
+      } finally {
+        scene.add = origAdd;
+      }
+    },
+
+    // G9: 4 kiểu kiến trúc sa mạc Trung Đông / Bắc Phi chi tiết (sân trong, cầu thang ngoài, mái che chợ, tháp canh)
+    createDesertCompound: function (x, z, rotY, archetype, variant) {
+      const isTower = archetype === 3;
+      const floors = (archetype === 1) ? 2 : 1;
+      const hw = isTower ? 3.8 : (floors > 1 ? 6.0 : 5.0);
+      const hd = isTower ? 3.8 : (floors > 1 ? 5.2 : 4.6);
+      const site = this.findValidBuildingSite(x, z, hw, hd);
+      if (!site) return;
+
+      const elev = this.getFootprintElevations(site.x, site.z, hw, hd);
+      const baseDepth = Math.max(1.2, (elev.maxH - elev.minH) + 1.1);
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+
+      const sandWallMat = variant === 1 ? M.sandWall1 : (variant === 2 ? M.sandWall2 : M.sandWall0);
+      const trimMat = M.sandTrim;
+
+      const g = new THREE.Group();
+      g.position.set(site.x, elev.maxH, site.z);
+      g.rotation.y = rotY;
+
+      const foundation = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, baseDepth, hd * 2), trimMat);
+      foundation.position.y = -baseDepth / 2 + 0.05;
+      foundation.receiveShadow = true;
+      g.add(foundation);
+
+      if (isTower) {
+        // Kiểu 4: Tháp quan sát / Tháp canh sa mạc nhiều tầng
+        const baseRoom = new THREE.Mesh(new THREE.BoxGeometry(5.6, 4.2, 5.6), sandWallMat);
+        baseRoom.position.y = 2.1;
+        baseRoom.castShadow = true; baseRoom.receiveShadow = true;
+        g.add(baseRoom);
+
+        const shaft = new THREE.Mesh(new THREE.BoxGeometry(3.4, 6.2, 3.4), sandWallMat);
+        shaft.position.y = 7.1;
+        shaft.castShadow = true;
+        g.add(shaft);
+
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.0, 4.0), trimMat);
+        crown.position.y = 10.6;
+        crown.castShadow = true;
+        g.add(crown);
+
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), M.metalRoof);
+        dome.position.y = 11.0;
+        dome.castShadow = true;
+        g.add(dome);
+
+        const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 3.0, 6), M.metalDark);
+        antenna.position.set(1.2, 12.2, 1.2);
+        g.add(antenna);
+
+        [-1, 1].forEach(side => {
+          const slit = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.2, 0.2), M.glassWindow);
+          slit.position.set(side * 0.7, 8.6, 1.72);
+          g.add(slit);
+        });
+      } else {
+        // Tường bao sân trong kèm cổng mở
+        const wallH = 1.75;
+        const wBack = new THREE.Mesh(new THREE.BoxGeometry(hw * 1.96, wallH, 0.36), sandWallMat);
+        wBack.position.set(0, wallH / 2, -hd + 0.22);
+        wBack.castShadow = true;
+        const wLeft = new THREE.Mesh(new THREE.BoxGeometry(0.36, wallH, hd * 1.92), sandWallMat);
+        wLeft.position.set(-hw + 0.22, wallH / 2, 0);
+        wLeft.castShadow = true;
+        const wRight = wLeft.clone();
+        wRight.position.x = hw - 0.22;
+        const wFrontL = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.62, wallH, 0.36), sandWallMat);
+        wFrontL.position.set(-hw * 0.66, wallH / 2, hd - 0.22);
+        const wFrontR = wFrontL.clone();
+        wFrontR.position.x = hw * 0.66;
+        g.add(wBack, wLeft, wRight, wFrontL, wFrontR);
+
+        // Khối nhà chính 1 tầng hoặc 2 tầng mái bằng
+        const hMain = floors > 1 ? 6.5 : 3.5;
+        const bodyW = hw * 1.36;
+        const bodyD = hd * 1.24;
+        const body = new THREE.Mesh(new THREE.BoxGeometry(bodyW, hMain, bodyD), sandWallMat);
+        body.position.set(-0.45, hMain / 2, -0.55);
+        body.castShadow = true; body.receiveShadow = true;
+        g.add(body);
+
+        // Tường chắn mái (parapet) có khe thoát nước
+        const pH = 0.62;
+        const pFront = new THREE.Mesh(new THREE.BoxGeometry(bodyW + 0.16, pH, 0.28), trimMat);
+        pFront.position.set(-0.45, hMain + pH / 2, -0.55 + bodyD / 2);
+        const pBack = pFront.clone(); pBack.position.z = -0.55 - bodyD / 2;
+        const pLeft = new THREE.Mesh(new THREE.BoxGeometry(0.28, pH, bodyD), trimMat);
+        pLeft.position.set(-0.45 - bodyW / 2, hMain + pH / 2, -0.55);
+        const pRight = pLeft.clone(); pRight.position.x = -0.45 + bodyW / 2;
+        g.add(pFront, pBack, pLeft, pRight);
+
+        // Chi tiết sân thượng phong phú: bồn nước, cục điều hòa, đĩa vệ tinh, thùng hàng
+        const waterTank = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 1.45, 10), M.metalDark);
+        waterTank.position.set(bodyW * 0.24, hMain + 0.75, -0.9);
+        waterTank.castShadow = true;
+        g.add(waterTank);
+
+        const acUnit = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.78, 0.95), M.concreteWall);
+        acUnit.position.set(-bodyW * 0.24, hMain + 0.39, -0.2);
+        acUnit.castShadow = true;
+        g.add(acUnit);
+
+        const dishStem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.9, 6), M.metalDark);
+        dishStem.position.set(-bodyW * 0.32, hMain + 0.45, -1.6);
+        const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.14, 0.22, 10), M.concreteWall);
+        dish.position.set(-bodyW * 0.32, hMain + 0.95, -1.6);
+        dish.rotation.x = 0.65;
+        g.add(dishStem, dish);
+
+        if (archetype === 1) {
+          // Kiểu 2: Nhà 2 tầng có ban công + cầu thang ngoài lên sân thượng
+          const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.28, 1.4), trimMat);
+          balcony.position.set(0.4, 3.35, -0.55 + bodyD / 2 + 0.65);
+          balcony.castShadow = true;
+          const balRail = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.75, 0.18), trimMat);
+          balRail.position.set(0.4, 3.82, -0.55 + bodyD / 2 + 1.28);
+          g.add(balcony, balRail);
+
+          const stair = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.35, 4.2), trimMat);
+          stair.position.set(bodyW * 0.5 + 0.15, 1.8, -0.4);
+          stair.rotation.x = -0.58;
+          stair.castShadow = true;
+          g.add(stair);
+        } else if (archetype === 2) {
+          // Kiểu 3: Tiệm chợ / kho nhỏ có mái hiên vải màu đất nung + thùng hàng & phuy dầu
+          const awning = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.92, 0.12, 2.2), variant === 1 ? M.canopyBlue : M.canopyFabric);
+          awning.position.set(-0.45, 2.65, -0.55 + bodyD / 2 + 1.05);
+          awning.rotation.x = 0.22;
+          awning.castShadow = true;
+          g.add(awning);
+
+          [-2.2, 1.4].forEach(px => {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), M.woodDark);
+            pole.position.set(px, 1.2, -0.55 + bodyD / 2 + 1.95);
+            g.add(pole);
+          });
+
+          const crate = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 1.15), M.woodFence);
+          crate.position.set(2.2, 0.5, 2.4);
+          crate.castShadow = true;
+          const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.05, 8), M.metalRust);
+          drum.position.set(3.2, 0.55, 2.0);
+          drum.castShadow = true;
+          g.add(crate, drum);
+        } else {
+          // Kiểu 1: Nhà đất sân trong có mái che gỗ & cửa vòm
+          const shade = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 1.8), M.woodFence);
+          shade.position.set(-0.45, 2.6, -0.55 + bodyD / 2 + 0.85);
+          shade.rotation.x = 0.12;
+          shade.castShadow = true;
+          g.add(shade);
+        }
+
+        // Cửa gỗ & cửa sổ sâu chống nắng
+        const door = new THREE.Mesh(new THREE.BoxGeometry(1.28, 2.25, 0.22), M.woodDark);
+        door.position.set(-0.45, 1.12, -0.55 + bodyD / 2 + 0.05);
+        g.add(door);
+
+        [-2.0, 1.3].forEach(wx => {
+          const win1 = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.98, 0.18), M.glassWindow);
+          win1.position.set(wx, 2.1, -0.55 + bodyD / 2 + 0.05);
+          g.add(win1);
+          if (floors > 1) {
+            const win2 = win1.clone();
+            win2.position.y = 4.9;
+            g.add(win2);
+          }
+        });
+      }
+
+      scene.add(g);
+      Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Khu dân cư sa mạc" });
+    },
+
+    // G9: Công sự bao cát & rào chắn quân sự phòng thủ gần đầu cầu (cho cả 2 bản đồ)
+    createSandbagBunker: function (x, z, rotY) {
+      const h = Game.MapData.getTerrainHeight(x, z);
+      if (h < Game.CONFIG.WATER_LEVEL + 1.0 || Game.MapData.isOnBridge(x, z)) return;
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+      const g = new THREE.Group();
+      g.position.set(x, h, z);
+      g.rotation.y = rotY;
+
+      // Hàng bao cát hình chữ U
+      const frontWall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.15, 0.85), M.sandbag);
+      frontWall.position.set(0, 0.58, 1.4);
+      frontWall.castShadow = true; frontWall.receiveShadow = true;
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.05, 3.2), M.sandbag);
+      sideL.position.set(-2.0, 0.52, 0.1);
+      sideL.castShadow = true;
+      const sideR = sideL.clone(); sideR.position.x = 2.0;
+
+      // Mái ngụy trang trên 4 cọc
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 3.0), M.canopyFabric);
+      roof.position.set(0, 2.35, 0.2);
+      roof.castShadow = true;
+      [[-1.9, -1.1], [1.9, -1.1], [-1.9, 1.4], [1.9, 1.4]].forEach(p => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.35, 6), M.woodDark);
+        post.position.set(p[0], 1.18, p[1]);
+        g.add(post);
+      });
+
+      g.add(frontWall, sideL, sideR, roof);
+      scene.add(g);
+    },
+
+    // G9-CP2: Nhà sa mạc bỏ hoang / sập một phần để quân ẩn nấp & phục kích (tường vỡ, mái thủng, bao cát, đống gạch)
+    createAbandonedDesertHouse: function (x, z, rotY, style) {
+      const hw = style === 1 ? 6.2 : 5.2;
+      const hd = style === 1 ? 5.2 : 4.6;
+      const site = this.findValidBuildingSite(x, z, hw, hd);
+      if (!site) return;
+
+      const elev = this.getFootprintElevations(site.x, site.z, hw, hd);
+      const baseDepth = Math.max(1.4, (elev.maxH - elev.minH) + 1.2);
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+
+      const wallMat = style === 1 ? M.sandWall2 : M.sandWall1;
+      const g = new THREE.Group();
+      g.position.set(site.x, elev.maxH, site.z);
+      g.rotation.y = rotY;
+
+      // Móng đất sâu bám kín sườn đồi cát
+      const foundation = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, baseDepth, hd * 2), M.sandTrim);
+      foundation.position.y = -baseDepth / 2 + 0.06;
+      foundation.receiveShadow = true;
+      g.add(foundation);
+
+      // Các bức tường đổ nát cao thấp khác nhau tạo chỗ ẩn nấp chiến thuật
+      const backW = new THREE.Mesh(new THREE.BoxGeometry(hw * 1.65, 3.8, 0.48), wallMat);
+      backW.position.set(-0.3, 1.9, -hd * 0.65);
+      backW.castShadow = true; backW.receiveShadow = true;
+
+      const leftW = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.1, hd * 1.35), wallMat);
+      leftW.position.set(-hw * 0.78, 1.55, 0);
+      leftW.castShadow = true;
+
+      const rightW = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.65, hd * 1.15), wallMat);
+      rightW.position.set(hw * 0.75, 0.82, -0.35);
+      rightW.castShadow = true;
+
+      const frontBrokenL = new THREE.Mesh(new THREE.BoxGeometry(hw * 0.68, 2.3, 0.46), wallMat);
+      frontBrokenL.position.set(-hw * 0.45, 1.15, hd * 0.62);
+      frontBrokenL.castShadow = true;
+
+      g.add(backW, leftW, rightW, frontBrokenL);
+
+      // Mái sập nghiêng + dầm gỗ cháy lộ ra
+      const roofSlab = new THREE.Mesh(new THREE.BoxGeometry(hw * 1.15, 0.28, hd * 0.85), M.sandTrim);
+      roofSlab.position.set(-hw * 0.22, 3.0, -hd * 0.18);
+      roofSlab.rotation.set(0.24, 0.08, -0.32);
+      roofSlab.castShadow = true;
+      g.add(roofSlab);
+
+      for (let b = 0; b < 3; b++) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(hw * 1.25, 0.16, 0.18), M.woodDark);
+        beam.position.set(-0.2, 3.35 - b * 0.18, -hd * 0.45 + b * 1.25);
+        beam.rotation.z = -0.14 - b * 0.06;
+        g.add(beam);
+      }
+
+      // Đống gạch cát vỡ & bao cát cũ rải quanh tường
+      for (let i = 0; i < 9; i++) {
+        const chunk = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.55 + (i % 3) * 0.30, 0),
+          i % 2 === 0 ? M.sandTrim : M.rubbleMat
+        );
+        const a = (i / 9) * Math.PI * 2;
+        const d = 1.4 + (i % 3) * 1.25;
+        chunk.position.set(Math.cos(a) * d, 0.32, Math.sin(a) * d);
+        chunk.scale.set(1.3, 0.58, 1.1);
+        chunk.castShadow = true;
+        g.add(chunk);
+      }
+
+      if (style === 1) {
+        // Phiên bản kho/tiền đồn bỏ hoang có tường chắn bao cát & thùng phuy rỉ
+        const sb = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.0, 0.8), M.sandbag);
+        sb.position.set(1.5, 0.5, hd * 0.72);
+        sb.castShadow = true;
+        const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 8), M.metalRust);
+        drum.position.set(2.8, 0.55, 0.8);
+        drum.castShadow = true;
+        g.add(sb, drum);
+      }
+
+      scene.add(g);
+      Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Nhà bỏ hoang sa mạc" });
+    },
+
+    // G9-CP2: Cụm thị trấn / khu nhà bỏ hoang có hành lang kẹp giữa để ẩn nấp & đánh du kích
+    createDesertRuinVillage: function (cx, cz, seedOffset) {
+      const offsets = [
+        [-22, -16, 0.15, "abandoned", 0],
+        [  6, -18, 1.62, "compound",  1],
+        [ 28, -10, -0.3, "abandoned", 1],
+        [-20,  14, 3.05, "compound",  2],
+        [ 10,  16, 2.85, "abandoned", 0],
+        [ 32,  18, 0.45, "tower",     3]
+      ];
+      offsets.forEach((o, idx) => {
+        const px = cx + o[0];
+        const pz = cz + o[1];
+        const rot = o[2] + (seedOffset || 0) * 0.2;
+        if (o[3] === "abandoned") {
+          this.createAbandonedDesertHouse(px, pz, rot, o[4]);
+        } else {
+          this.createDesertCompound(px, pz, rot, o[4], (idx + (seedOffset || 0)) % 3);
+        }
+      });
+    },
+
+    buildDesertSettlements: function () {
+      // 1. Thị trấn bỏ hoang trung tâm (gần khu vực giao tranh chính, rất nhiều tường & nhà ẩn nấp)
+      this.createDesertRuinVillage(115, -75, 0);
+      this.createAbandonedDesertHouse(76, -110, 0.8, 1);
+      this.createAbandonedDesertHouse(165, -45, -0.6, 0);
+
+      // 2. Khu dân cư đổ nát sườn Tây (gần Cầu Ốc Đảo Trung Tâm)
+      this.createDesertRuinVillage(-255, 45, 1);
+      this.createAbandonedDesertHouse(-195, 95, 1.2, 1);
+      this.createAbandonedDesertHouse(-215, -18, -0.5, 0);
+
+      // 3. Làng sa mạc bỏ hoang phía Nam-Tây (điểm ẩn nấp bên sườn căn cứ Nam)
+      this.createDesertRuinVillage(-45, 295, 2);
+      this.createWarehouse(-15, 255, 0.12);
+
+      // 4. Cụm tiền đồn & kho bỏ hoang phía Bắc-Đông (điểm ẩn nấp bên sườn căn cứ Bắc)
+      this.createDesertRuinVillage(65, -315, 3);
+      this.createWarehouse(115, -285, 1.55);
+
+      // 5. Khu kho hậu cần & nhà bỏ hoang sườn Đông (gần Cầu Đông)
+      this.createDesertRuinVillage(375, 85, 1);
+      this.createAbandonedDesertHouse(245, 135, 0.35, 1);
+      this.createAbandonedDesertHouse(235, -175, 2.2, 0);
+
+      // 6. Các nhà hoang lẻ rải dọc đường hành quân để bộ binh/trinh sát phục kích
+      this.createAbandonedDesertHouse(-35, 125, 0.4, 1);
+      this.createAbandonedDesertHouse(25, -195, -0.9, 0);
+      this.createAbandonedDesertHouse(-320, -180, 1.4, 1);
+      this.createAbandonedDesertHouse(265, 290, 2.7, 0);
+
+      // 7. Trạm kiểm soát & công sự bao cát canh gác 2 cây cầu sa mạc mới (-120 & +310)
+      const b0 = Game.MapData.BRIDGES[0];
+      const b1 = Game.MapData.BRIDGES[1];
+      if (b0) {
+        this.createCheckpoint(b0.x + 26, b0.z + 44, 0.0);
+        this.createCheckpoint(b0.x - 26, b0.z - 44, 3.14);
+        this.createSandbagBunker(b0.x - 20, b0.z + 38, 0.2);
+        this.createSandbagBunker(b0.x + 20, b0.z - 38, -2.9);
+      }
+      if (b1) {
+        this.createCheckpoint(b1.x - 26, b1.z + 44, 0.0);
+        this.createCheckpoint(b1.x + 26, b1.z - 44, 3.14);
+        this.createSandbagBunker(b1.x + 20, b1.z + 38, -0.2);
+        this.createSandbagBunker(b1.x - 20, b1.z - 38, 2.9);
+      }
+    },
+
+    // G9: Cây cọ sa mạc 3D thật (thân cong + 6 tàu lá cọ xòe cung tự nhiên), bụi cỏ khô & đá sa thạch
+    buildDesertPalmsAndRocks: function () {
+      const CONFIG = Game.CONFIG;
+      const MapData = Game.MapData;
+      const rng = Game.MathUtils.rng;
+      const scene = Game.Engine.scene;
+
+      const palmList = [];
+      const bushList = [];
+      const rockList = [];
+
+      for (let i = 0; i < 620; i++) {
+        const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 80);
+        const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 80);
+        const h = MapData.getTerrainHeight(x, z);
+        if (h < CONFIG.WATER_LEVEL + 1.0 || h > 13.0) continue;
+        if (MapData.getRoadDistance(x, z) < 8.5 || MapData.isOnBridge(x, z)) continue;
+
+        const distRiver = Math.abs(z - MapData.getRiverCenterZ(x));
+        if (distRiver > 125 && rng() > 0.20) continue;
+
+        let blocked = false;
+        for (let j = 0; j < MapData.OBSTACLES.length; j++) {
+          const ob = MapData.OBSTACLES[j];
+          if (Math.abs(x - ob.x) < ob.hw + 5 && Math.abs(z - ob.z) < ob.hd + 5) { blocked = true; break; }
+        }
+        if (blocked) continue;
+
+        const scale = 0.85 + rng() * 0.65;
+        palmList.push({ x: x, y: h - 0.15, z: z, scale: scale, rotY: rng() * Math.PI * 2 });
+        if (Math.abs(x) < 680 && Math.abs(z) < 680) {
+          MapData.FOREST_POINTS.push({ x: x, z: z });
+        }
+      }
+
+      // Bụi cỏ khô thấp rải rác trên sa mạc
+      for (let i = 0; i < 420; i++) {
+        const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 90);
+        const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 90);
+        const h = MapData.getTerrainHeight(x, z);
+        if (h < CONFIG.WATER_LEVEL + 0.8 || h > 14.0) continue;
+        if (MapData.getRoadDistance(x, z) < 7.0 || MapData.isOnBridge(x, z)) continue;
+        bushList.push({ x: x, y: h - 0.1, z: z, scale: 0.7 + rng() * 0.8, rotY: rng() * Math.PI * 2 });
+      }
+
+      for (let i = 0; i < 540; i++) {
+        const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 70);
+        const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 70);
+        const h = MapData.getTerrainHeight(x, z);
+        if (MapData.getRoadDistance(x, z) < 8.0 || MapData.isOnBridge(x, z)) continue;
+        if (h < CONFIG.WATER_LEVEL + 0.2) continue;
+        rockList.push({ x: x, y: h - 0.3, z: z, sx: 1.4 + rng() * 3.6, sy: 0.9 + rng() * 2.5, sz: 1.4 + rng() * 3.3, rotY: rng() * Math.PI * 2 });
+      }
+
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+
+      // Cây cọ sa mạc: thân 2 đốt hơi nghiêng + 6 tàu lá cọ xòe hình cánh cung
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x70563c, roughness: 0.95 });
+      const frondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, side: THREE.DoubleSide });
+      const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.36, 6.6, 6), trunkMat, palmList.length);
+      const frondGeo = new THREE.BoxGeometry(0.65, 0.08, 3.8);
+      frondGeo.translate(0, 0, 1.85);
+      const frondMesh = new THREE.InstancedMesh(frondGeo, frondMat, palmList.length * 6);
+      trunkMesh.castShadow = true;
+      frondMesh.castShadow = true;
+
+      const palmColors = [0x4c6835, 0x57733c, 0x415c2d, 0x627842];
+      let fIdx = 0;
+      palmList.forEach((p, idx) => {
+        dummy.position.set(p.x, p.y + 3.2 * p.scale, p.z);
+        dummy.rotation.set(0.08, p.rotY, 0.06);
+        dummy.scale.setScalar(p.scale);
+        dummy.updateMatrix();
+        trunkMesh.setMatrixAt(idx, dummy.matrix);
+
+        const topX = p.x + Math.sin(0.06) * 3.0 * p.scale;
+        const topY = p.y + 6.4 * p.scale;
+        const topZ = p.z + Math.sin(0.08) * 3.0 * p.scale;
+
+        for (let k = 0; k < 6; k++) {
+          const a = p.rotY + (k / 6) * Math.PI * 2;
+          dummy.position.set(topX, topY, topZ);
+          dummy.rotation.set(0.32 + (k % 2) * 0.14, a, 0);
+          dummy.scale.set(p.scale, p.scale, p.scale * (0.9 + (k % 2) * 0.18));
+          dummy.updateMatrix();
+          frondMesh.setMatrixAt(fIdx, dummy.matrix);
+          color.setHex(palmColors[(idx + k) % palmColors.length]);
+          frondMesh.setColorAt(fIdx, color);
+          fIdx++;
+        }
+      });
+      if (frondMesh.instanceColor) frondMesh.instanceColor.needsUpdate = true;
+      scene.add(trunkMesh, frondMesh);
+
+      // Bụi cây khô sa mạc
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, flatShading: true });
+      const bushMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.95, 0), bushMat, bushList.length);
+      bushMesh.castShadow = true;
+      const bushPalette = [0x6e6840, 0x7d7247, 0x5c5c39, 0x87774c];
+      bushList.forEach((b, idx) => {
+        dummy.position.set(b.x, b.y + 0.35 * b.scale, b.z);
+        dummy.rotation.set(0, b.rotY, 0);
+        dummy.scale.set(b.scale * 1.2, b.scale * 0.65, b.scale * 1.1);
+        dummy.updateMatrix();
+        bushMesh.setMatrixAt(idx, dummy.matrix);
+        color.setHex(bushPalette[idx % bushPalette.length]);
+        bushMesh.setColorAt(idx, color);
+      });
+      if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true;
+      scene.add(bushMesh);
+
+      // Đá sa thạch màu vàng nâu/đất nung
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, flatShading: true });
+      const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.3, 0), rockMat, rockList.length);
+      rockMesh.castShadow = true;
+      rockMesh.receiveShadow = true;
+      const desertRockPalette = [0x9c7c56, 0x876a48, 0xa88862, 0x73593c];
+      rockList.forEach((r, idx) => {
+        dummy.position.set(r.x, r.y + r.sy * 0.4, r.z);
+        dummy.rotation.set(rng() * 0.4, r.rotY, rng() * 0.4);
+        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.updateMatrix();
+        rockMesh.setMatrixAt(idx, dummy.matrix);
+        color.setHex(desertRockPalette[idx % desertRockPalette.length]);
+        rockMesh.setColorAt(idx, color);
+      });
+      rockMesh.instanceColor.needsUpdate = true;
+      scene.add(rockMesh);
+    },
+
+    createArchBumpTexture: function (isBrick) {
+      const c = document.createElement("canvas");
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#888888";
+      ctx.fillRect(0, 0, 128, 128);
+      if (isBrick) {
+        ctx.strokeStyle = "#505050";
+        ctx.lineWidth = 2;
+        for (let y = 0; y < 128; y += 16) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(128, y); ctx.stroke();
+          const off = (y % 32 === 0) ? 0 : 16;
+          for (let x = off; x < 128; x += 32) {
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 16); ctx.stroke();
+          }
+        }
+      }
+      for (let i = 0; i < 420; i++) {
+        const x = (Math.sin(i * 78.233) * 0.5 + 0.5) * 128;
+        const y = (Math.cos(i * 45.164) * 0.5 + 0.5) * 128;
+        const shade = (i % 2 === 0) ? 165 : 95;
+        ctx.fillStyle = "rgba(" + shade + "," + shade + "," + shade + ",0.35)";
+        ctx.fillRect(x, y, 3, 3);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
     },
 
     initMaterials: function () {
+      const plasterBump = this.createArchBumpTexture(false);
+      const brickBump = this.createArchBumpTexture(true);
       this.materials = {
-        concreteBase: new THREE.MeshStandardMaterial({ color: 0x464844, roughness: 0.97, metalness: 0.02 }),
-        concreteWall: new THREE.MeshStandardMaterial({ color: 0x5f5f58, roughness: 0.94, metalness: 0.02 }),
-        plasterWarm:  new THREE.MeshStandardMaterial({ color: 0x6b6457, roughness: 0.95, metalness: 0.01 }),
-        plasterCool:  new THREE.MeshStandardMaterial({ color: 0x5b5f5b, roughness: 0.95, metalness: 0.01 }),
-        asphalt:      new THREE.MeshStandardMaterial({ color: 0x2f3131, roughness: 0.96, metalness: 0.03 }),
-        yardPaving:   new THREE.MeshStandardMaterial({ color: 0x4c4b45, roughness: 0.95, metalness: 0.02 }),
-        roofTile:     new THREE.MeshStandardMaterial({ color: 0x473028, roughness: 0.90, metalness: 0.04 }),
-        roofSlate:    new THREE.MeshStandardMaterial({ color: 0x35393b, roughness: 0.88, metalness: 0.08 }),
-        metalRoof:    new THREE.MeshStandardMaterial({ color: 0x394141, roughness: 0.68, metalness: 0.45 }),
-        metalDark:    new THREE.MeshStandardMaterial({ color: 0x282d2d, roughness: 0.58, metalness: 0.55 }),
-        metalRust:    new THREE.MeshStandardMaterial({ color: 0x523c31, roughness: 0.82, metalness: 0.30 }),
+        concreteBase: new THREE.MeshStandardMaterial({ color: 0x464844, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.96, metalness: 0.02 }),
+        concreteWall: new THREE.MeshStandardMaterial({ color: 0x62625a, bumpMap: brickBump, bumpScale: 0.14, roughness: 0.93, metalness: 0.02 }),
+        plasterWarm:  new THREE.MeshStandardMaterial({ color: 0x73695a, bumpMap: plasterBump, bumpScale: 0.16, roughness: 0.94, metalness: 0.01 }),
+        plasterCool:  new THREE.MeshStandardMaterial({ color: 0x5f6460, bumpMap: plasterBump, bumpScale: 0.16, roughness: 0.94, metalness: 0.01 }),
+        sandWall0:    new THREE.MeshStandardMaterial({ color: 0xcfb284, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.95, metalness: 0.02 }),
+        sandWall1:    new THREE.MeshStandardMaterial({ color: 0xc29e70, bumpMap: brickBump, bumpScale: 0.20, roughness: 0.95, metalness: 0.02 }),
+        sandWall2:    new THREE.MeshStandardMaterial({ color: 0xb38d5e, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.95, metalness: 0.02 }),
+        sandTrim:     new THREE.MeshStandardMaterial({ color: 0x94764f, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.95, metalness: 0.02 }),
+        sandbag:      new THREE.MeshStandardMaterial({ color: 0x9c8964, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.96, metalness: 0.01 }),
+        canopyFabric: new THREE.MeshStandardMaterial({ color: 0x8f4a32, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyBlue:   new THREE.MeshStandardMaterial({ color: 0x3b596b, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }),
+        asphalt:      new THREE.MeshStandardMaterial({ color: 0x2f3131, bumpMap: plasterBump, bumpScale: 0.12, roughness: 0.96, metalness: 0.03 }),
+        yardPaving:   new THREE.MeshStandardMaterial({ color: 0x525048, bumpMap: brickBump, bumpScale: 0.14, roughness: 0.95, metalness: 0.02 }),
+        roofTile:     new THREE.MeshStandardMaterial({ color: 0x4e3328, bumpMap: brickBump, bumpScale: 0.20, roughness: 0.88, metalness: 0.04 }),
+        roofSlate:    new THREE.MeshStandardMaterial({ color: 0x383d40, bumpMap: brickBump, bumpScale: 0.16, roughness: 0.86, metalness: 0.08 }),
+        metalRoof:    new THREE.MeshStandardMaterial({ color: 0x3d4646, bumpMap: brickBump, bumpScale: 0.15, roughness: 0.65, metalness: 0.45 }),
+        metalDark:    new THREE.MeshStandardMaterial({ color: 0x2a2f30, roughness: 0.56, metalness: 0.55 }),
+        metalRust:    new THREE.MeshStandardMaterial({ color: 0x5c4234, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.82, metalness: 0.30 }),
         burntSteel:   new THREE.MeshStandardMaterial({ color: 0x252422, roughness: 0.88, metalness: 0.35 }),
-        rubbleMat:    new THREE.MeshStandardMaterial({ color: 0x55534c, roughness: 0.97, metalness: 0.02, flatShading: true }),
-        woodDark:     new THREE.MeshStandardMaterial({ color: 0x3d2f23, roughness: 0.92, metalness: 0.02 }),
-        woodFence:    new THREE.MeshStandardMaterial({ color: 0x4d3e30, roughness: 0.93, metalness: 0.01 }),
-        glassWindow:  new THREE.MeshStandardMaterial({ color: 0x1c272d, roughness: 0.18, metalness: 0.60 }),
-        stripePaint:  new THREE.MeshStandardMaterial({ color: 0x8c856b, roughness: 0.88, metalness: 0.02 })
+        rubbleMat:    new THREE.MeshStandardMaterial({ color: 0x5c5850, roughness: 0.97, metalness: 0.02, flatShading: true }),
+        woodDark:     new THREE.MeshStandardMaterial({ color: 0x403022, roughness: 0.92, metalness: 0.02 }),
+        woodFence:    new THREE.MeshStandardMaterial({ color: 0x544232, roughness: 0.93, metalness: 0.01 }),
+        glassWindow:  new THREE.MeshStandardMaterial({ color: 0x1a2830, roughness: 0.14, metalness: 0.72 }),
+        stripePaint:  new THREE.MeshStandardMaterial({ color: 0x999070, roughness: 0.88, metalness: 0.02 })
       };
     },
 
@@ -730,11 +1296,15 @@
       this.createHouse(-182, 96, 0.55, 0.95, 1);
       this.createTownhouse(-116, 118, -0.2);
 
-      // 6. Các trạm kiểm soát giao thông gần 2 đầu cầu chiến lược
+      // 6. Các trạm kiểm soát giao thông & công sự bao cát gần 2 đầu cầu chiến lược
       this.createCheckpoint(92, 62, 0.0);
       this.createCheckpoint(52, -72, 3.14);
       this.createCheckpoint(-118, 66, 0.0);
       this.createCheckpoint(-158, -74, 3.14);
+      this.createSandbagBunker(162, 42, -0.3);
+      this.createSandbagBunker(198, -68, 2.9);
+      this.createSandbagBunker(-242, 45, 0.25);
+      this.createSandbagBunker(-278, -66, -2.9);
     },
 
     buildForestAndRocks: function () {

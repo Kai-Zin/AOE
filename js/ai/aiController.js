@@ -108,7 +108,7 @@
     findAIBuildSite: function (typeId, hq) {
       for (let attempt = 0; attempt < 45; attempt++) {
         const angle = Math.random() * Math.PI * 2;
-        const dist = 34 + Math.random() * 58;
+        const dist = 48 + Math.random() * 82;
         const x = hq.x + Math.cos(angle) * dist;
         const z = hq.z + Math.sin(angle) * dist;
         const check = Game.BuildingManager.validateSite(typeId, x, z);
@@ -292,7 +292,7 @@
       // Tìm điểm xuất quân hợp lệ quanh căn cứ địch
       for (let attempt = 0; attempt < 16; attempt++) {
         const a = Math.random() * Math.PI * 2;
-        const r = 22 + Math.random() * 26;
+        const r = 32 + Math.random() * 30;
         const sx = hq.x + Math.cos(a) * r;
         const sz = hq.z + Math.sin(a) * r;
         if (Game.Navigation.canMoveTo(spec.moveClass, sx, sz).ok) {

@@ -137,13 +137,13 @@
         if (h < CONFIG.WATER_LEVEL + 1.3) {
           return { ok: false, reason: "Vị trí quá thấp / ngập nước." };
         }
-        if (h > 10.5 || slope > 0.25) {
+        if (h > 11.8 || slope > 0.30) {
           return { ok: false, reason: "Địa hình núi đá hoặc quá dốc." };
         }
         if (h < minH) minH = h;
         if (h > maxH) maxH = h;
       }
-      if (maxH - minH > 2.4) {
+      if (maxH - minH > 3.6) {
         return { ok: false, reason: "Mặt đất không đủ bằng phẳng." };
       }
 
@@ -417,6 +417,7 @@
     // Phá hủy công trình (KHÔNG hoàn lại tài nguyên; trừ sức chứa nếu là Kho hậu cần)
     destroyBuilding: function (building) {
       if (!building) return;
+      if (Game.EffectsManager && Game.EffectsManager.spawnBuildingCollapse) Game.EffectsManager.spawnBuildingCollapse(building);
       this.removeBuildingInternal(building, true);
       Game.HudController.showToast(building.name + " đã bị phá hủy!", true);
     },
@@ -510,8 +511,8 @@
 
     // Tính tọa độ vị trí đỗ riêng biệt không chồng lấn cho 5 tiêm kích (phía Bắc) & 5 trực thăng (phía Nam)
     getAirfieldSlotWorldPos: function (airfield, unitTypeId, slotIndex) {
-      const spreadX = (slotIndex - 2) * 16.0;
-      const offsetZ = unitTypeId === "fighter_jet" ? -18.0 : 18.0;
+      const spreadX = (slotIndex - 2) * 16.5;
+      const offsetZ = unitTypeId === "fighter_jet" ? -24.0 : 25.0;
       return {
         x: airfield.x + spreadX,
         z: airfield.z + offsetZ
@@ -627,20 +628,43 @@
             }
           }
         } else {
-          // Tìm điểm xuất quân hợp lệ xung quanh công trình
-          const spawnR = (structure.radius || 12) + 8;
-          for (let attempt = 0; attempt < 16; attempt++) {
-            const a = (attempt / 16) * Math.PI * 2 + Math.random() * 0.4;
-            const sx = structure.x + Math.cos(a) * spawnR;
-            const sz = structure.z + Math.sin(a) * spawnR;
-            const uSpec = Game.getUnitSpec(job.typeId);
-            if (uSpec && Game.Navigation.canMoveTo(uSpec.moveClass, sx, sz).ok) {
-              spawned = Game.UnitManager.spawnUnit(job.typeId, sx, sz, fac, true);
-              break;
+          // Tìm điểm xuất quân hợp lệ, KHÔNG chồng đè lên công trình hay bất kỳ xe/lính nào gần đó (G9-CP2)
+          const uSpec = Game.getUnitSpec(job.typeId);
+          const uSepR = (Game.UnitManager && Game.UnitManager.getSeparationRadius)
+            ? Game.UnitManager.getSeparationRadius({ typeId: job.typeId, spec: uSpec })
+            : ((uSpec ? uSpec.radius : 7) + 2);
+          const baseR = (structure.radius || 16) + uSepR + 4.5;
+          const allUnits = Game.UnitManager ? Game.UnitManager.units : [];
+
+          outerSpawn:
+          for (let ring = 0; ring < 4; ring++) {
+            const spawnR = baseR + ring * (uSepR * 2.1);
+            const steps = 16 + ring * 8;
+            for (let attempt = 0; attempt < steps; attempt++) {
+              // Ưu tiên xuất ra phía trước cổng xưởng (+Z)
+              const a = Math.PI / 2 + (attempt % 2 === 0 ? 1 : -1) * Math.ceil(attempt / 2) * (Math.PI * 2 / steps);
+              const sx = structure.x + Math.cos(a) * spawnR;
+              const sz = structure.z + Math.sin(a) * spawnR;
+              if (!uSpec || !Game.Navigation.canMoveTo(uSpec.moveClass, sx, sz).ok) continue;
+
+              let overlaps = false;
+              for (let k = 0; k < allUnits.length; k++) {
+                const other = allUnits[k];
+                if (other.spec.domain !== uSpec.domain) continue;
+                const otherR = Game.UnitManager.getSeparationRadius ? Game.UnitManager.getSeparationRadius(other) : other.spec.radius;
+                if (Math.hypot(sx - other.x, sz - other.z) < uSepR + otherR + 2.0) {
+                  overlaps = true;
+                  break;
+                }
+              }
+              if (!overlaps) {
+                spawned = Game.UnitManager.spawnUnit(job.typeId, sx, sz, fac, true);
+                break outerSpawn;
+              }
             }
           }
           if (!spawned) {
-            spawned = Game.UnitManager.spawnUnit(job.typeId, structure.x + spawnR, structure.z, fac, true);
+            spawned = Game.UnitManager.spawnUnit(job.typeId, structure.x, structure.z + baseR, fac, true);
           }
         }
         if (spawned) {
@@ -687,10 +711,19 @@
       // 1.5 Cập nhật hàng đợi tuyển quân cho Nhà chính & các Công trình đã hoàn thành (G4)
       if (Game.MatchManager && Game.MatchManager.playerHQ) {
         this.updateProductionQueue(Game.MatchManager.playerHQ, simDt);
+        if (Game.MatchManager.playerHQ.mesh && Game.MatchManager.playerHQ.mesh.userData.radarDish) {
+          Game.MatchManager.playerHQ.mesh.userData.radarDish.rotation.y += simDt * 1.4;
+        }
+      }
+      if (Game.MatchManager && Game.MatchManager.enemyHQ && Game.MatchManager.enemyHQ.mesh && Game.MatchManager.enemyHQ.mesh.userData.radarDish) {
+        Game.MatchManager.enemyHQ.mesh.userData.radarDish.rotation.y += simDt * 1.4;
       }
       for (let i = 0; i < this.buildings.length; i++) {
         if (this.buildings[i].state === "completed") {
           this.updateProductionQueue(this.buildings[i], simDt);
+          if (this.buildings[i].mesh && this.buildings[i].mesh.userData.radarDish) {
+            this.buildings[i].mesh.userData.radarDish.rotation.y += simDt * 1.8;
+          }
         }
       }
 

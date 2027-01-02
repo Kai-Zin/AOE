@@ -200,30 +200,64 @@
         return;
       }
 
-      if (act === "fire_infantry" || act === "fire_cannon") {
-        const heavy = act === "fire_cannon";
-        const anchors = anim.muzzleAnchors || [];
-        if (anchors.length > 0) {
-          const wp = new THREE.Vector3();
-          anchors[0].getWorldPosition(wp);
-          Game.EffectsManager.spawnMuzzleFlash(wp, forward, heavy);
-        } else {
-          Game.EffectsManager.spawnMuzzleFlash(new THREE.Vector3(attacker.x, attacker.y + 1.8, attacker.z), forward, heavy);
+      const triggerRetaliation = () => {
+        if (target && target.hp > 0 && target.spec && target.spec.atk > 0 && !target.attackTarget) {
+          if (this.canUnitHitTarget(target, attacker)) target.attackTarget = attacker;
         }
-        if (heavy) {
-          Game.SoundManager.playCannonFire();
-          const mPos = new THREE.Vector3(attacker.x, attacker.y + 3.2, attacker.z);
-          if (anchors.length > 0) anchors[0].getWorldPosition(mPos);
-          if (Game.EffectsManager.spawnShellTracer) {
-            Game.EffectsManager.spawnShellTracer(mPos, new THREE.Vector3(target.x, (target.y || 0) + 1.5, target.z));
+        const mm = Game.MatchManager;
+        if (Game.AIController && target && target.faction === "enemy") {
+          if ((mm && target === mm.enemyHQ) || (Game.BuildingManager && Game.BuildingManager.buildings.indexOf(target) !== -1)) {
+            Game.AIController.onBaseUnderAttack(attacker);
           }
-        } else {
-          Game.SoundManager.playRifleFire();
         }
-      } else if (act === "missile" || act === "intercept") {
+      };
+
+      // 3. Pháo phản lực / Xe phóng tên lửa (MLRS): tên lửa 3D bay vòng cung, va chạm mới nổ & trừ máu (G9)
+      if (act === "missile") {
+        const lp = new THREE.Vector3(attacker.x, attacker.y + 4.5, attacker.z);
+        if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
+        const dmgRocket = this.computeDamage(attacker, target);
+        Game.SoundManager.playMissileLaunch();
+        Game.EffectsManager.spawnTacticalRocket(lp, { x: target.x, z: target.z }, () => {
+          if (target && target.hp > 0) {
+            this.applyDamage(target, dmgRocket);
+            triggerRetaliation();
+          }
+        });
+        return;
+      }
+
+      // 4. Đạn pháo xe tăng / cơ giới / trực thăng: đạn pháo 3D bay thực tế, chạm mục tiêu mới nổ & gây sát thương (G9)
+      if (act === "fire_cannon") {
+        const anchors = anim.muzzleAnchors || [];
+        const mPos = new THREE.Vector3(attacker.x, attacker.y + 3.2, attacker.z);
+        if (anchors.length > 0) anchors[0].getWorldPosition(mPos);
+        Game.EffectsManager.spawnMuzzleFlash(mPos, forward, true);
+        Game.SoundManager.playCannonFire();
+        const dmgCannon = this.computeDamage(attacker, target);
+        Game.EffectsManager.spawnCannonShell(mPos, target, () => {
+          if (target && target.hp > 0) {
+            this.applyDamage(target, dmgCannon);
+            triggerRetaliation();
+          }
+        });
+        return;
+      }
+
+      // 5. Bộ binh / Trinh sát: chớp lửa đầu nòng + đường đạn bay nhìn thấy + tia lửa/bụi va chạm (G9)
+      if (act === "fire_infantry") {
+        const anchors = anim.muzzleAnchors || [];
+        const mPos = new THREE.Vector3(attacker.x, attacker.y + 2.4, attacker.z);
+        if (anchors.length > 0) anchors[0].getWorldPosition(mPos);
+        Game.EffectsManager.spawnMuzzleFlash(mPos, forward, false);
+        Game.SoundManager.playRifleFire();
+        const tHit = new THREE.Vector3(target.x + (Math.random() - 0.5) * 1.4, (target.y || 0) + 1.6, target.z + (Math.random() - 0.5) * 1.4);
+        const isMetal = !(target.spec && target.spec.cat === "infantry");
+        Game.EffectsManager.spawnBulletTracer(mPos, tHit, isMetal);
+      } else if (act === "intercept") {
         const lp = new THREE.Vector3(attacker.x, attacker.y + 3.2, attacker.z);
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
-        Game.EffectsManager.launchMissile(lp, false, act === "intercept");
+        Game.EffectsManager.launchMissile(lp, false, true);
         Game.SoundManager.playMissileLaunch();
       }
 
@@ -392,7 +426,14 @@
               u.fireTimer = u.spec.fireRate || 1.5;
             }
           } else if (u.spec.spd > 0 && !u.moveTarget) {
-            const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, target.x, target.z);
+            // Tản đội hình theo vòng cung quanh mục tiêu dựa theo ID đơn vị để không dồn chồng lên nhau (G9-CP2)
+            const baseAngle = Math.atan2(u.z - target.z, u.x - target.x);
+            const spreadOffset = (((u.id % 7) - 3) * 0.28);
+            const standDist = Math.max((target.radius || 8) + 12, Math.min(effRange * 0.78, dist * 0.75));
+            const aimX = target.x + Math.cos(baseAngle + spreadOffset) * standDist;
+            const aimZ = target.z + Math.sin(baseAngle + spreadOffset) * standDist;
+            const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, aimX, aimZ) ||
+                         Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, target.x, target.z);
             if (path) {
               u.path = path;
               u.moveTarget = path[0];

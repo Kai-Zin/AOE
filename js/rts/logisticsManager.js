@@ -285,6 +285,19 @@
         }
       }
 
+      // Bước 2.5: Hoạt ảnh cần bơm "cò mổ" tại các Mỏ dầu đang có Công binh khai thác (G9-CP2)
+      const nowT = Game.SimState ? (Game.SimState.elapsedTime || 0) : 0;
+      for (let i = 0; i < mm.oilFields.length; i++) {
+        const f = mm.oilFields[i];
+        if (f.mesh && f.mesh.userData && f.mesh.userData.pumpArm) {
+          if (f.currentRate > 0 && !f.depleted) {
+            f.mesh.userData.pumpArm.rotation.z = Math.sin(nowT * 3.6 + i) * 0.34;
+          } else {
+            f.mesh.userData.pumpArm.rotation.z *= 0.92;
+          }
+        }
+      }
+
       // Bước 3: Cập nhật đường tuyến 3D cho Xe chở dầu đang chọn
       this.updateRouteVisualization();
     },

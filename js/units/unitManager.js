@@ -694,13 +694,7 @@
         let assignedAny = false;
         for (let i = 0; i < this.selectedUnits.length; i++) {
           const u = this.selectedUnits[i];
-          // 3. ICBM: không làm gián đoạn quy trình nâng ống, phóng hoặc nạp đạn
-        if (u.typeId === "icbm" && (u.icbmState === "erecting" || u.icbmState === "firing" || u.icbmState === "reloading")) {
-          lastError = "ICBM đang " + (u.icbmState === "reloading" ? "nạp đạn" : "phóng tên lửa") + ", không thể di chuyển lúc này.";
-          continue;
-        }
-
-        if (u.typeId === "engineer") {
+          if (u.typeId === "engineer") {
             if (Game.LogisticsManager.assignEngineerToField(u, oil)) assignedAny = true;
           } else if (u.typeId === "oil_truck") {
             if (Game.LogisticsManager.assignTruckToField(u, oil)) assignedAny = true;
@@ -781,6 +775,12 @@
           continue;
         }
 
+        // 3. ICBM: không làm gián đoạn quy trình nâng ống, phóng hoặc nạp đạn
+        if (u.typeId === "icbm" && (u.icbmState === "erecting" || u.icbmState === "firing" || u.icbmState === "reloading")) {
+          lastError = "ICBM đang " + (u.icbmState === "reloading" ? "nạp đạn" : "phóng tên lửa") + ", không thể di chuyển lúc này.";
+          continue;
+        }
+
         if (u.typeId === "engineer") {
           if (u.assignedOilFieldId) Game.LogisticsManager.cancelEngineerTask(u);
           if (u.assignedBuildingId) Game.BuildingManager.cancelEngineerBuildTask(u);
@@ -788,7 +788,8 @@
 
         const row = Math.floor(i / cols);
         const col = i % cols;
-        const spacing = Math.max(6.0, u.spec.radius * 2.4);
+        const sepR = this.getSeparationRadius(u);
+        const spacing = Math.max(9.0, sepR * 2.35);
         const tx = wx + (col - (cols - 1) / 2) * spacing;
         const tz = wz + (row - (Math.ceil(count / cols) - 1) / 2) * spacing;
 
@@ -1029,57 +1030,136 @@
       }
     },
 
-    // Chống đè lên nhau giữa các đơn vị (Mục tiêu 4)
+    // Bán kính va chạm vật lý khớp sát hình khối 3D thực tế từng loại xe/lính (G9-CP2)
+    getSeparationRadius: function (u) {
+      if (!u) return 6.0;
+      const tid = u.typeId;
+      if (tid === "icbm") return 12.2;
+      if (tid === "fixed_aa") return 9.6;
+      if (tid === "tank" || tid === "missile_launcher") return 9.2;
+      if (tid === "amphibious" || tid === "oil_truck" || tid === "aa_vehicle") return 8.2;
+      if (tid === "engineer" || tid === "infantry" || tid === "recon") return 4.6;
+      return (u.spec && u.spec.radius) ? u.spec.radius * 1.15 : 6.5;
+    },
+
+    // Kiểm tra vị trí tách xe có an toàn về địa hình không (cho phép đẩy thoát ra khi đang kẹt sát công trình)
+    isSeparationPosSafe: function (u, x, z) {
+      const CONFIG = Game.CONFIG;
+      const MapData = Game.MapData;
+      const half = CONFIG.PLAYABLE_SIZE / 2 - 10;
+      if (Math.abs(x) > half || Math.abs(z) > half) return false;
+      if (u.spec.domain === "air") return true;
+      if (MapData.isOnBridge(x, z)) return true;
+      const h = MapData.getTerrainHeight(x, z);
+      const slope = MapData.getTerrainSlope(x, z);
+      if (u.spec.moveClass !== "amphibious" && h < CONFIG.WATER_LEVEL + 0.15) return false;
+      if (slope > 0.56 || h > 17.5) return false;
+      return true;
+    },
+
+    // G9-CP2: Giải thuật tách xe 3 vòng mạnh mẽ + đẩy bật khỏi công trình/Nhà chính -> KHÔNG BAO GIỜ chồng đè lên nhau
     applyUnitSeparation: function (simDt) {
       const len = this.units.length;
-      if (len < 2) return;
-      const Nav = Game.Navigation;
+      if (len === 0) return;
       const MapData = Game.MapData;
+      const mm = Game.MatchManager;
+      const blds = (Game.BuildingManager && Game.BuildingManager.buildings) ? Game.BuildingManager.buildings : [];
 
-      for (let i = 0; i < len; i++) {
-        const a = this.units[i];
-        if (a.spec.spd <= 0 || (a.typeId === "fixed_aa" && !a.moveTarget)) continue; // Bệ phòng không đứng yên không bị đẩy
+      const updateUnitMeshPos = (u) => {
+        const rawH = MapData.getTerrainHeight(u.x, u.z);
+        const onBridge = MapData.isOnBridge(u.x, u.z);
+        const inWater = !onBridge && rawH < Game.CONFIG.WATER_LEVEL + 0.15;
+        const surfaceY = onBridge
+          ? MapData.getBridgeDeckY(u.x, u.z)
+          : (inWater ? Game.CONFIG.WATER_LEVEL - 0.15 : rawH);
+        u.y = u.spec.domain === "air" ? Math.max(surfaceY, 0) + (u.spec.altitude || 22) : surfaceY;
+        u.mesh.position.set(u.x, u.y, u.z);
+        u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
+      };
 
-        let pushX = 0;
-        let pushZ = 0;
+      // Chạy 3 vòng lặp ngắn để giải hết va chạm dây chuyền khi 4-6 xe tăng tụ cụm
+      for (let pass = 0; pass < 3; pass++) {
+        // 1. Tách các đơn vị không chồng chéo lên nhau
+        for (let i = 0; i < len; i++) {
+          const a = this.units[i];
+          if (a.spec.domain === "air") continue;
+          const rA = this.getSeparationRadius(a);
 
-        for (let j = 0; j < len; j++) {
-          if (i === j) continue;
-          const b = this.units[j];
-          if (a.spec.domain !== b.spec.domain) continue; // Không quân không va chạm mặt đất
+          for (let j = i + 1; j < len; j++) {
+            const b = this.units[j];
+            if (b.spec.domain !== a.spec.domain) continue;
+            const rB = this.getSeparationRadius(b);
+            const minDist = rA + rB + 0.6;
 
-          const dx = a.x - b.x;
-          const dz = a.z - b.z;
-          const dist = Math.hypot(dx, dz);
-          const minDist = (a.spec.radius + b.spec.radius) * 0.92;
+            const dx = a.x - b.x;
+            const dz = a.z - b.z;
+            const dist = Math.hypot(dx, dz);
 
-          if (dist < minDist) {
-            const safeDist = dist > 0.05 ? dist : 0.05;
-            const overlap = (minDist - safeDist) / minDist;
-            const nx = dist > 0.05 ? dx / safeDist : Math.cos(i * 1.7 + j);
-            const nz = dist > 0.05 ? dz / safeDist : Math.sin(i * 1.7 + j);
-            pushX += nx * overlap;
-            pushZ += nz * overlap;
+            if (dist < minDist) {
+              const safeDist = dist > 0.05 ? dist : 0.05;
+              const nx = dist > 0.05 ? dx / safeDist : Math.cos((a.id * 1.9 + b.id * 0.7));
+              const nz = dist > 0.05 ? dz / safeDist : Math.sin((a.id * 1.9 + b.id * 0.7));
+              const pen = minDist - dist;
+              const push = Math.min(2.4, pen * 0.48 + 0.18 * simDt * 18);
+
+              const aFixed = (a.spec.spd <= 0) || (a.typeId === "fixed_aa" && !a.moveTarget);
+              const bFixed = (b.spec.spd <= 0) || (b.typeId === "fixed_aa" && !b.moveTarget);
+
+              if (!aFixed && !bFixed) {
+                const nax = a.x + nx * push * 0.5;
+                const naz = a.z + nz * push * 0.5;
+                const nbx = b.x - nx * push * 0.5;
+                const nbz = b.z - nz * push * 0.5;
+                if (this.isSeparationPosSafe(a, nax, naz)) { a.x = nax; a.z = naz; }
+                if (this.isSeparationPosSafe(b, nbx, nbz)) { b.x = nbx; b.z = nbz; }
+              } else if (!aFixed) {
+                const nax = a.x + nx * push;
+                const naz = a.z + nz * push;
+                if (this.isSeparationPosSafe(a, nax, naz)) { a.x = nax; a.z = naz; }
+              } else if (!bFixed) {
+                const nbx = b.x - nx * push;
+                const nbz = b.z - nz * push;
+                if (this.isSeparationPosSafe(b, nbx, nbz)) { b.x = nbx; b.z = nbz; }
+              }
+            }
           }
         }
 
-        if (pushX !== 0 || pushZ !== 0) {
-          const step = Math.min(2.2, Math.hypot(pushX, pushZ)) * 4.5 * simDt;
-          const mag = Math.hypot(pushX, pushZ);
-          const nx = a.x + (pushX / mag) * step;
-          const nz = a.z + (pushZ / mag) * step;
-          const check = Nav.canMoveTo(a.spec.moveClass, nx, nz, true);
-          if (check.ok) {
-            a.x = nx;
-            a.z = nz;
-            const rawH = MapData.getTerrainHeight(a.x, a.z);
-            const surfaceY = MapData.isOnBridge(a.x, a.z)
-              ? MapData.getBridgeDeckY(a.x, a.z)
-              : (check.inWater ? Game.CONFIG.WATER_LEVEL - 0.15 : rawH);
-            a.y = a.spec.domain === "air" ? Math.max(surfaceY, 0) + (a.spec.altitude || 22) : surfaceY;
-            a.mesh.position.set(a.x, a.y, a.z);
-            a.selRing.position.set(a.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, a.z);
+        // 2. Đẩy bật xe/lính không cho chui đè vào Nhà chính hoặc Công trình vừa xây (như Xưởng cơ giới, Doanh trại)
+        const structures = blds.slice();
+        if (mm && mm.playerHQ && mm.playerHQ.hp > 0) structures.push(mm.playerHQ);
+        if (mm && mm.enemyHQ && mm.enemyHQ.hp > 0) structures.push(mm.enemyHQ);
+
+        for (let i = 0; i < len; i++) {
+          const u = this.units[i];
+          if (u.spec.domain === "air" || u.spec.spd <= 0) continue;
+          const rU = this.getSeparationRadius(u);
+
+          for (let s = 0; s < structures.length; s++) {
+            const st = structures[s];
+            const minS = (st.radius || 14) + rU * 0.72;
+            const dx = u.x - st.x;
+            const dz = u.z - st.z;
+            const d = Math.hypot(dx, dz);
+            if (d < minS) {
+              const sd = d > 0.05 ? d : 0.05;
+              const nx = d > 0.05 ? dx / sd : 0;
+              const nz = d > 0.05 ? dz / sd : 1;
+              const pushOut = Math.min(2.6, (minS - d) * 0.65);
+              const tx = u.x + nx * pushOut;
+              const tz = u.z + nz * pushOut;
+              if (this.isSeparationPosSafe(u, tx, tz)) {
+                u.x = tx;
+                u.z = tz;
+              }
+            }
           }
+        }
+      }
+
+      for (let i = 0; i < len; i++) {
+        if (this.units[i].spec.domain !== "air") {
+          updateUnitMeshPos(this.units[i]);
         }
       }
     },
@@ -1325,6 +1405,7 @@
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];
         const anim = u.mesh.userData.anim || {};
+        let movedDistThisFrame = 0;
 
         if (u.cooldown > 0) {
           u.cooldown = Math.max(0, u.cooldown - simDt);
@@ -1333,8 +1414,23 @@
           }
         }
 
-        if (anim.rotor) anim.rotor.rotation.y += simDt * 18;
-        if (anim.rotorLod) anim.rotorLod.rotation.y += simDt * 18;
+        const heliActive = u.typeId !== "helicopter" || u.airState !== "parked";
+        if (heliActive) {
+          if (anim.rotor) anim.rotor.rotation.y += simDt * 20;
+          if (anim.rotorLod) anim.rotorLod.rotation.y += simDt * 20;
+          if (anim.tailRotor) anim.tailRotor.rotation.x += simDt * 26;
+          if (anim.tailRotorLod) anim.tailRotorLod.rotation.x += simDt * 26;
+        }
+        // Hiệu ứng ngọn lửa đốt tăng lực (afterburner) cho tiêm kích khi đang bay
+        if (anim.afterburners && anim.afterburners.length > 0) {
+          const flyingJet = u.airState !== "parked" && u.airState !== "resupplying";
+          for (let ab = 0; ab < anim.afterburners.length; ab++) {
+            anim.afterburners[ab].visible = flyingJet;
+            if (flyingJet) {
+              anim.afterburners[ab].scale.y = 0.8 + Math.random() * 0.55;
+            }
+          }
+        }
         if (anim.radarDish) anim.radarDish.rotation.y += simDt * 2.2;
         if (anim.radarDishLod) anim.radarDishLod.rotation.y += simDt * 2.2;
         if (anim.erector && anim.erectTarget !== undefined) {
@@ -1390,6 +1486,7 @@
               const realStep = previewStep * (check.speedMult || 1.0);
               u.x += (dx / dist) * realStep;
               u.z += (dz / dist) * realStep;
+              movedDistThisFrame = realStep;
 
               const rawH = MapData.getTerrainHeight(u.x, u.z);
               const surfaceY = MapData.isOnBridge(u.x, u.z)
@@ -1413,14 +1510,48 @@
           }
         }
 
-        // G7: Hoạt ảnh quân nhân bộ binh (bước chân, tay, thân, nghỉ, ngắm & giật khi bắn)
+        // G9: Hoạt ảnh quân nhân bộ binh đồng bộ tốc độ bước thực tế, tư thế quỳ bắn, giật súng, nạp đạn & quan sát
         if (u.recoilTimer > 0) u.recoilTimer = Math.max(0, u.recoilTimer - simDt);
         const isMovingNow = !!(u.spec.domain !== "air" && u.moveTarget);
 
         if (anim.soldiers && anim.soldiers.length > 0) {
           const isRunning = isMovingNow && u.spec.spd >= 6.5;
-          const strideFreq = isRunning ? 11.5 : 8.0;
-          u.animPhase += simDt * (isMovingNow ? strideFreq : 2.2);
+          const isWorking = !isMovingNow && u.typeId === "engineer" &&
+            (u.jobState === "harvesting" || u.jobState === "building" || u.jobState === "delivering_oil");
+
+          if (isMovingNow) {
+            // Đồng bộ nhịp chân với quãng đường thực di chuyển -> hạn chế tối đa trượt chân trên mặt đất
+            u.animPhase += Math.max(simDt * 4.5, movedDistThisFrame * 1.45);
+          } else if (isWorking) {
+            u.animPhase += simDt * 7.8;
+            // Xoay Công binh hướng thẳng vào Mỏ dầu / Công trường đang thi công / Nhà chính
+            let workTarget = null;
+            if (u.jobState === "harvesting" && u.assignedOilFieldId && Game.LogisticsManager) {
+              workTarget = Game.LogisticsManager.getOilFieldById(u.assignedOilFieldId);
+            } else if (u.jobState === "building" && u.assignedBuildingId && Game.BuildingManager) {
+              workTarget = Game.BuildingManager.getBuildingById(u.assignedBuildingId);
+            } else if (u.jobState === "delivering_oil" && Game.MatchManager) {
+              workTarget = Game.MatchManager.playerHQ;
+            }
+            if (workTarget) {
+              const targetYaw = Math.atan2(workTarget.x - u.x, workTarget.z - u.z);
+              let diffW = targetYaw - u.mesh.rotation.y;
+              while (diffW > Math.PI) diffW -= Math.PI * 2;
+              while (diffW < -Math.PI) diffW += Math.PI * 2;
+              u.mesh.rotation.y += Math.max(-7.0 * simDt, Math.min(7.0 * simDt, diffW));
+            }
+            // Hiệu ứng tia hàn / hơi dầu định kỳ để nhìn rõ Công binh đang thao tác từ camera RTS
+            if (Math.random() < simDt * 2.2 && Game.EffectsManager && Game.EffectsManager.spawnWorkEffect) {
+              const fxPos = new THREE.Vector3(
+                u.x + Math.sin(u.mesh.rotation.y) * 2.4,
+                u.y,
+                u.z + Math.cos(u.mesh.rotation.y) * 2.4
+              );
+              Game.EffectsManager.spawnWorkEffect(fxPos, u.jobState === "building");
+            }
+          } else {
+            u.animPhase += simDt * 2.1;
+          }
 
           for (let s = 0; s < anim.soldiers.length; s++) {
             const rig = anim.soldiers[s];
@@ -1428,48 +1559,74 @@
             const ph = u.animPhase + rig.phaseOffset;
 
             if (isMovingNow) {
-              const swing = Math.sin(ph) * (isRunning ? 0.68 : 0.48);
+              const swing = Math.sin(ph) * (isRunning ? 0.72 : 0.50);
+              rig.root.position.y += (0 - rig.root.position.y) * Math.min(1, simDt * 8);
               rig.leftLeg.rotation.x = swing;
               rig.rightLeg.rotation.x = -swing;
-              rig.leftArm.rotation.x = -swing * 0.75;
-              rig.rightArm.rotation.x = -0.35 + swing * 0.35; // Tay phải giữ súng ổn định khi chạy/đi
-              rig.torsoGroup.position.y = 0.76 + Math.abs(Math.cos(ph)) * 0.06;
-              rig.torsoGroup.rotation.x = isRunning ? 0.14 : 0.06;
+              rig.leftArm.rotation.x = -swing * 0.78;
+              rig.rightArm.rotation.x = -0.38 + swing * 0.32;
+              rig.torsoGroup.position.y = 0.76 + Math.abs(Math.cos(ph)) * 0.065;
+              rig.torsoGroup.rotation.x = isRunning ? 0.16 : 0.07;
+              if (rig.head) rig.head.rotation.y *= 0.85;
+            } else if (isWorking) {
+              // G9-CP2: Hoạt ảnh Công binh đang thao tác khai thác dầu / vận hành van / hàn công trình rất sống động
+              const workWave = Math.sin(ph);
+              rig.root.position.y += (-0.08 - rig.root.position.y) * Math.min(1, simDt * 8);
+              rig.leftLeg.rotation.x = -0.26;
+              rig.rightLeg.rotation.x = 0.26;
+              rig.torsoGroup.position.y = 0.74 + Math.abs(workWave) * 0.045;
+              rig.torsoGroup.rotation.x = 0.26 + workWave * 0.15;
+              rig.rightArm.rotation.x = -0.95 + workWave * 0.68;
+              rig.leftArm.rotation.x = -0.68 - workWave * 0.38;
+              if (rig.head) rig.head.rotation.y = workWave * 0.16;
             } else if (u.attackTarget || u.recoilTimer > 0) {
-              // Tư thế chiến đấu: ngắm bắn & giật nhẹ khi khai hỏa
-              const kick = u.recoilTimer > 0 ? Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.22 : 0;
-              rig.leftLeg.rotation.x = -0.18;
-              rig.rightLeg.rotation.x = 0.18;
-              rig.leftArm.rotation.x = -0.55;
-              rig.rightArm.rotation.x = -0.85 - kick;
+              // Tư thế chiến đấu: quỳ thấp vững chắc, ngắm bắn, giật nhẹ khi nổ súng & nạp đạn giữa các loạt
+              const kick = u.recoilTimer > 0 ? Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.26 : 0;
+              const reloading = u.fireTimer > 0.35 && u.fireTimer < 0.85 && u.recoilTimer <= 0;
+              rig.root.position.y += (-0.18 - rig.root.position.y) * Math.min(1, simDt * 7);
+              rig.leftLeg.rotation.x = -0.52;
+              rig.rightLeg.rotation.x = 0.42;
+              rig.leftArm.rotation.x = reloading ? -0.95 : -0.62;
+              rig.rightArm.rotation.x = (reloading ? -0.58 : -0.90) - kick;
               rig.torsoGroup.position.y = 0.74;
-              rig.torsoGroup.rotation.x = 0.10 - kick * 0.5;
+              rig.torsoGroup.rotation.x = 0.12 - kick * 0.45;
+              if (rig.head) rig.head.rotation.y *= 0.85;
             } else {
-              // Hoạt ảnh nghỉ tự nhiên (hít thở nhẹ)
+              // Đứng nghỉ tự nhiên: hít thở nhẹ + quay đầu quan sát xung quanh
+              rig.root.position.y += (0 - rig.root.position.y) * Math.min(1, simDt * 6);
               rig.leftLeg.rotation.x *= 0.85;
               rig.rightLeg.rotation.x *= 0.85;
               rig.leftArm.rotation.x *= 0.85;
-              rig.rightArm.rotation.x += (-0.15 - rig.rightArm.rotation.x) * Math.min(1, simDt * 5);
+              rig.rightArm.rotation.x += (-0.16 - rig.rightArm.rotation.x) * Math.min(1, simDt * 5);
               rig.torsoGroup.position.y = 0.76 + Math.sin(ph) * 0.025;
               rig.torsoGroup.rotation.x *= 0.85;
+              if (rig.head) rig.head.rotation.y = Math.sin(ph * 0.45) * 0.32;
             }
           }
         }
 
-        // G7: Hoạt ảnh phương tiện mặt đất (bánh xe/xích quay, giảm xóc, tháp pháo xoay độc lập, nòng giật lùi)
+        // G9: Hoạt ảnh phương tiện cơ giới (bánh xe/xích, bụi cát, vệt xích đúng hướng, giảm xóc, tháp pháo xoay, nòng nâng hạ & giật lùi)
         if (anim.wheels && anim.wheels.length > 0 && isMovingNow) {
-          const wheelRot = u.spec.spd * simDt * 0.45;
+          if (Math.random() < simDt * 4.2 && Game.EffectsManager) {
+            if (Game.EffectsManager.spawnSandDustKick) Game.EffectsManager.spawnSandDustKick(u.x, u.y, u.z);
+            if (Math.random() < 0.42 && Game.EffectsManager.spawnBattleScar) {
+              Game.EffectsManager.spawnBattleScar(u.x, u.z, u.spec.radius * 0.34, true, u.mesh.rotation.y);
+            }
+          }
+          const wheelRot = movedDistThisFrame * 0.55;
           for (let w = 0; w < anim.wheels.length; w++) {
             anim.wheels[w].rotation.x += wheelRot;
           }
         }
         if (anim.bodyGroups && anim.bodyGroups.length > 0) {
-          const bounce = isMovingNow ? Math.sin(u.animPhase * 6.5) * 0.045 : 0;
-          const pitch = isMovingNow ? Math.cos(u.animPhase * 5.0) * 0.022 : 0;
-          u.animPhase += simDt * 2.0;
+          const bounce = isMovingNow ? Math.sin(u.animPhase * 6.5) * 0.05 : 0;
+          const movePitch = isMovingNow ? Math.cos(u.animPhase * 5.0) * 0.025 : 0;
+          // Hiệu ứng thân xe tăng giật nhẹ về sau khi khai hỏa
+          const fireRock = u.recoilTimer > 0 ? -Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.055 : 0;
+          u.animPhase += simDt * 2.2;
           for (let b = 0; b < anim.bodyGroups.length; b++) {
             anim.bodyGroups[b].position.y = bounce;
-            anim.bodyGroups[b].rotation.x = pitch;
+            anim.bodyGroups[b].rotation.x = movePitch + fireRock;
           }
         }
         if (anim.turrets && anim.turrets.length > 0) {
@@ -1484,11 +1641,27 @@
             let diffT = desiredLocalYaw - anim.turrets[t].rotation.y;
             while (diffT > Math.PI) diffT -= Math.PI * 2;
             while (diffT < -Math.PI) diffT += Math.PI * 2;
-            anim.turrets[t].rotation.y += Math.max(-3.2 * simDt, Math.min(3.2 * simDt, diffT));
+            anim.turrets[t].rotation.y += Math.max(-3.5 * simDt, Math.min(3.5 * simDt, diffT));
+          }
+        }
+        // Nâng hạ nòng pháo / bệ phóng tên lửa theo mục tiêu & trạng thái triển khai phòng không
+        if (anim.barrelPitches && anim.barrelPitches.length > 0) {
+          let targetPitch = 0;
+          if (u.typeId === "fixed_aa") {
+            targetPitch = (u.aaState === "deployed" || u.aaState === "deploying") ? -0.62 : 0.0;
+          } else if (u.typeId === "missile_launcher") {
+            targetPitch = u.attackTarget ? -0.56 : -0.34;
+          } else if (u.attackTarget && u.attackTarget.hp > 0) {
+            const hDist = Math.max(8, Math.hypot(u.attackTarget.x - u.x, u.attackTarget.z - u.z));
+            const dy = (u.attackTarget.y || 0) - u.y;
+            targetPitch = -Math.max(-0.18, Math.min(0.45, Math.atan2(dy, hDist)));
+          }
+          for (let bp = 0; bp < anim.barrelPitches.length; bp++) {
+            anim.barrelPitches[bp].rotation.x += (targetPitch - anim.barrelPitches[bp].rotation.x) * Math.min(1, simDt * 4.5);
           }
         }
         if (anim.barrels && anim.barrels.length > 0) {
-          const recoilZ = u.recoilTimer > 0 ? -Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.65 : 0;
+          const recoilZ = u.recoilTimer > 0 ? -Math.sin((u.recoilTimer / 0.25) * Math.PI) * 0.72 : 0;
           for (let br = 0; br < anim.barrels.length; br++) {
             anim.barrels[br].position.z = recoilZ;
           }

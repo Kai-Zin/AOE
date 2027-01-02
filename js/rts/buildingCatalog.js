@@ -11,7 +11,7 @@
       cost: { money: 0, oil: 0 },
       buildTime: 0,
       maxHp: 4500,
-      radius: 12,
+      radius: 18,
       vision: 115,
       incomePerSec: 8,
       role: "Trung tâm căn cứ (+8 Tiền/s, tuyển Công binh)",
@@ -24,7 +24,7 @@
       cost: { money: 300, oil: 0 },
       buildTime: 16,
       maxHp: 2000,
-      radius: 9,
+      radius: 14.5,
       vision: 65,
       role: "Tuyển Bộ binh & Trinh sát",
       recruits: ["infantry", "recon"]
@@ -36,7 +36,7 @@
       cost: { money: 250, oil: 0 },
       buildTime: 14,
       maxHp: 1800,
-      radius: 8.5,
+      radius: 13.5,
       vision: 60,
       incomePerSec: 6,
       role: "Tăng kho chứa (+5000) & tạo +6 Tiền/s",
@@ -50,7 +50,7 @@
       cost: { money: 450, oil: 100 },
       buildTime: 24,
       maxHp: 2800,
-      radius: 11,
+      radius: 17.5,
       vision: 65,
       role: "Tuyển Xe chở dầu, Xe tăng, Xe lội nước",
       recruits: ["oil_truck", "tank", "amphibious"]
@@ -62,7 +62,7 @@
       cost: { money: 400, oil: 100 },
       buildTime: 20,
       maxHp: 2400,
-      radius: 9.5,
+      radius: 14.5,
       vision: 95,
       role: "Tuyển Xe phòng không & Bệ PK cố định",
       recruits: ["aa_vehicle", "fixed_aa"]
@@ -74,7 +74,7 @@
       cost: { money: 350, oil: 80 },
       buildTime: 18,
       maxHp: 2100,
-      radius: 9,
+      radius: 14.5,
       vision: 65,
       role: "Hỗ trợ sửa chữa công trình & phương tiện",
       recruits: []
@@ -86,7 +86,7 @@
       cost: { money: 650, oil: 200 },
       buildTime: 30,
       maxHp: 2600,
-      radius: 13,
+      radius: 22,
       vision: 85,
       role: "Tuyển Máy bay chiến đấu & Trực thăng",
       recruits: ["fighter_jet", "helicopter"]
@@ -98,7 +98,7 @@
       cost: { money: 900, oil: 350 },
       buildTime: 36,
       maxHp: 3200,
-      radius: 11,
+      radius: 16.5,
       vision: 75,
       role: "Tuyển Xe phóng tên lửa & ICBM",
       recruits: ["missile_launcher", "icbm"]
