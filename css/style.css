@@ -1727,3 +1727,152 @@ html, body {
     bottom: max(8px, env(safe-area-inset-bottom)) !important;
   }
 }
+
+/* ==================== G9-CP4: NÚT XÁC NHẬN V / X NỔI BÁM THEO VỊ TRÍ 3D CÔNG TRÌNH ==================== */
+.mobile-place-bar {
+  position: fixed !important;
+  left: 50%;
+  top: 50%;
+  bottom: auto !important;
+  transform: translate(-50%, 0) !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  z-index: 48 !important;
+  pointer-events: none;
+  will-change: left, top;
+}
+
+.mobile-place-bar.hidden {
+  display: none !important;
+}
+
+.place-bar-tag {
+  background: rgba(18, 24, 17, 0.90);
+  border: 1px solid rgba(152, 212, 126, 0.65);
+  color: #f1f7e8;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+}
+
+.place-bar-tag.invalid {
+  background: rgba(58, 22, 19, 0.92);
+  border-color: rgba(235, 110, 96, 0.85);
+  color: #ffdad5;
+}
+
+.place-vx-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  pointer-events: auto;
+}
+
+.place-vx-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.58);
+  transition: transform 0.1s ease, opacity 0.15s ease, background 0.15s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.place-vx-btn:active {
+  transform: scale(0.90);
+}
+
+.place-vx-btn.confirm {
+  background: linear-gradient(180deg, #4fd96c 0%, #2c9e47 100%);
+  border-color: #d7ffdf;
+}
+
+.place-vx-btn.confirm.invalid {
+  background: linear-gradient(180deg, #6e6361 0%, #4d4442 100%);
+  border-color: #c79a95;
+  opacity: 0.72;
+}
+
+.place-vx-btn.cancel {
+  background: linear-gradient(180deg, #e85a4d 0%, #b32d22 100%);
+  border-color: #ffd8d4;
+}
+
+/* ==================== G10: TRẠNG THÁI ĐẠT GIỚI HẠN HẬU CẦN ==================== */
+.unit-card.at-limit,
+.recruit-btn.at-limit {
+  opacity: 0.62;
+  border-color: rgba(214, 108, 92, 0.55);
+}
+
+.unit-card.at-limit .unit-card-sub,
+.recruit-btn.at-limit .recruit-cost {
+  color: #f09e92;
+}
+
+/* ==================== G11: BỘ CHỈNH ÂM LƯỢNG (AUDIO MIXER TRONG MENU TẠM DỪNG) ==================== */
+.audio-mixer {
+  background: rgba(34, 42, 32, 0.78);
+  border: 1px solid rgba(154, 171, 134, 0.28);
+  border-radius: 7px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audio-mixer-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: #b5c7a1;
+  margin-bottom: 2px;
+}
+
+.audio-row {
+  display: grid;
+  grid-template-columns: 124px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #dce5d0;
+}
+
+.audio-row input[type="range"] {
+  width: 100%;
+  accent-color: #7ca355;
+  cursor: pointer;
+}
+
+.audio-row b {
+  font-size: 11px;
+  color: #a9bd95;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

@@ -47,6 +47,7 @@
         </div>
       </div>
       <div class="overlay-buttons">
+        <button class="overlay-btn primary hidden" id="btn-menu-continue">Tiếp tục trận đã lưu</button>
         <button class="overlay-btn primary" id="btn-menu-start">Bắt đầu trận mới</button>
         <button class="overlay-btn" id="btn-menu-guide">Hướng dẫn chơi</button>
       </div>
@@ -74,6 +75,14 @@
   <div id="pause-overlay" class="game-overlay hidden">
     <div class="overlay-card">
       <h2 class="overlay-title" style="font-size:22px;">TẠM DỪNG</h2>
+      <div class="audio-mixer" id="audio-mixer">
+        <div class="audio-mixer-title">CÀI ĐẶT ÂM LƯỢNG</div>
+        <label class="audio-row"><span>Âm lượng tổng</span><input type="range" id="vol-master" min="0" max="100" value="82" /><b id="vol-master-val">82%</b></label>
+        <label class="audio-row"><span>Chiến đấu (Súng/Nổ)</span><input type="range" id="vol-combat" min="0" max="100" value="90" /><b id="vol-combat-val">90%</b></label>
+        <label class="audio-row"><span>Động cơ &amp; Cháy</span><input type="range" id="vol-vehicles" min="0" max="100" value="68" /><b id="vol-vehicles-val">68%</b></label>
+        <label class="audio-row"><span>Môi trường</span><input type="range" id="vol-ambient" min="0" max="100" value="36" /><b id="vol-ambient-val">36%</b></label>
+        <label class="audio-row"><span>Giao diện &amp; Lệnh</span><input type="range" id="vol-ui" min="0" max="100" value="65" /><b id="vol-ui-val">65%</b></label>
+      </div>
       <div class="overlay-buttons">
         <button class="overlay-btn primary" id="btn-pause-resume">Tiếp tục</button>
         <button class="overlay-btn" id="btn-pause-guide">Hướng dẫn</button>
@@ -246,11 +255,13 @@
     </div>
   </div>
 
-  <!-- G9-CP3: Thanh xác nhận đặt công trình trên điện thoại (tránh đặt nhầm khi chạm) -->
-  <div class="hud-panel mobile-place-bar hidden" id="mobile-place-bar">
-    <span class="place-bar-name" id="place-bar-name">Đặt công trình</span>
-    <button type="button" class="hud-btn active" id="btn-place-confirm">✓ Đặt xây</button>
-    <button type="button" class="hud-btn action-danger" id="btn-place-cancel">✕ Hủy</button>
+  <!-- G9-CP4: Cụm nút V / X nổi bám sát vị trí 3D công trình đang đặt để dễ bấm trên điện thoại -->
+  <div class="mobile-place-bar hidden" id="mobile-place-bar">
+    <div class="place-bar-tag" id="place-bar-name">Đặt công trình</div>
+    <div class="place-vx-row">
+      <button type="button" class="place-vx-btn confirm" id="btn-place-confirm" aria-label="Xác nhận đặt xây" title="Xác nhận đặt xây">✓</button>
+      <button type="button" class="place-vx-btn cancel" id="btn-place-cancel" aria-label="Hủy đặt công trình" title="Hủy đặt công trình">✕</button>
+    </div>
   </div>
 
   <!-- Thanh kho test/debug G2 (chỉ dùng kiểm thử đơn vị khi G4 chưa có tuyển quân) -->
@@ -313,6 +324,7 @@
   <script src="./js/rts/combatManager.js"></script>
   <script src="./js/rts/squadManager.js"></script>
   <script src="./js/rts/matchManager.js"></script>
+  <script src="./js/rts/saveManager.js"></script>
   <script src="./js/camera/cameraController.js"></script>
   <script src="./js/units/unitManager.js"></script>
   <script src="./js/ai/aiController.js"></script>

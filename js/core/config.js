@@ -59,6 +59,13 @@
       MIN_BUILDING_SPACING: 7.0,
       ENGINEER_BUILD_MARGIN: 10.5,
       BUILD_EFFICIENCY_CURVE: [1.0, 1.55, 1.95, 2.25]
+    },
+
+    // Giới hạn đơn vị & công trình hậu cần cho mỗi người chơi
+    LIMITS: {
+      MAX_ENGINEERS: 5,
+      MAX_OIL_TRUCKS: 2,
+      MAX_SUPPLY_DEPOTS: 2
     }
   };
 

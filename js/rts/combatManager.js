@@ -14,19 +14,78 @@
       this.matchEnded = false;
     },
 
-    canUnitHitTarget: function (attacker, target) {
+    // Kiểm tra khả năng KHÓA MỤC TIÊU (nhận lệnh tấn công trực tiếp, kể cả khi máy bay đang đỗ/cất cánh/đang bay)
+    canUnitTarget: function (attacker, target) {
       if (!attacker || !target || attacker.hp <= 0 || target.hp <= 0) return false;
       if (attacker.faction === target.faction) return false;
-      if (attacker.spec.atk <= 0) return false;
-      if (attacker.typeId === "fixed_aa" && attacker.aaState !== "deployed") return false;
-      if (attacker.spec.domain === "air" && (attacker.airState !== "on_mission" || attacker.ammo <= 0)) return false;
-      if (attacker.typeId === "icbm" && (attacker.icbmState !== "ready" || attacker.ammo <= 0)) return false;
+      if (!attacker.spec || attacker.spec.atk <= 0) return false;
 
       const isAirTarget = target.spec && target.spec.domain === "air";
       if (isAirTarget && !attacker.spec.canHitAir) return false;
       if (!isAirTarget && !attacker.spec.canHitGround) return false;
 
       return true;
+    },
+
+    // Kiểm tra khả năng KHAI HỎA NGAY LÚC NÀY (đủ đạn, đúng trạng thái chiến đấu)
+    canUnitHitTarget: function (attacker, target) {
+      if (!this.canUnitTarget(attacker, target)) return false;
+      if (attacker.typeId === "fixed_aa" && attacker.aaState !== "deployed") return false;
+      if (attacker.spec.domain === "air") {
+        // Không quân được phép khai hỏa/thả bom khi đang bay tiếp cận (en_route) hoặc đang tác chiến (on_mission) và còn đạn
+        if ((attacker.airState !== "on_mission" && attacker.airState !== "en_route") || attacker.ammo <= 0) {
+          return false;
+        }
+      }
+      if (attacker.typeId === "icbm" && (attacker.icbmState !== "ready" || attacker.ammo <= 0)) return false;
+
+      return true;
+    },
+
+    // Tìm mục tiêu địch phù hợp gần nhất cho Không quân (tôn trọng Fog of War)
+    findNearestTargetForAir: function (unit, maxRadius) {
+      if (!unit || unit.spec.domain !== "air" || unit.ammo <= 0) return null;
+      const rad = maxRadius || Math.max(unit.spec.vision || 130, 140);
+      let best = null;
+      let bestDist = Infinity;
+
+      const units = Game.UnitManager ? Game.UnitManager.units : [];
+      for (let i = 0; i < units.length; i++) {
+        const other = units[i];
+        if (!this.canUnitTarget(unit, other)) continue;
+        if (unit.faction === "player" && Game.FogOfWar && !Game.FogOfWar.isVisible(other.x, other.z)) continue;
+        const d = Math.hypot(other.x - unit.x, other.z - unit.z);
+        if (d <= rad && d < bestDist) {
+          best = other;
+          bestDist = d;
+        }
+      }
+      if (best) return best;
+
+      if (unit.spec.canHitGround) {
+        const blds = (Game.BuildingManager && Game.BuildingManager.buildings) ? Game.BuildingManager.buildings : [];
+        for (let i = 0; i < blds.length; i++) {
+          const b = blds[i];
+          if (b.faction === unit.faction || b.hp <= 0) continue;
+          if (unit.faction === "player" && Game.FogOfWar && !Game.FogOfWar.isVisible(b.x, b.z)) continue;
+          const d = Math.hypot(b.x - unit.x, b.z - unit.z);
+          if (d <= rad + (b.radius || 0) && d < bestDist) {
+            best = b;
+            bestDist = d;
+          }
+        }
+        if (best) return best;
+
+        const mm = Game.MatchManager;
+        const enemyHQ = unit.faction === "player" ? (mm && mm.enemyHQ) : (mm && mm.playerHQ);
+        if (enemyHQ && enemyHQ.hp > 0) {
+          if (unit.faction !== "player" || !Game.FogOfWar || Game.FogOfWar.isVisible(enemyHQ.x, enemyHQ.z)) {
+            const d = Math.hypot(enemyHQ.x - unit.x, enemyHQ.z - unit.z);
+            if (d <= rad + enemyHQ.radius) return enemyHQ;
+          }
+        }
+      }
+      return null;
     },
 
     // Tính sát thương có xét khắc chế, phòng thủ & chống 1-hit (trận chiến kéo dài)
@@ -164,14 +223,14 @@
         return;
       }
 
-      // 2. Máy bay chiến đấu thả bom: đồng bộ bom rơi chạm mục tiêu mới gây sát thương (không gây sát thương tức thời)
+      // 2. Máy bay chiến đấu thả bom: đồng bộ bom rơi chạm mục tiêu mới gây sát thương + âm thanh theo khoảng cách
       if (act === "drop_bomb") {
         if (attacker.ammo <= 0) return;
         attacker.ammo--;
         const dmgBomb = this.computeDamage(attacker, target);
         const startPos = new THREE.Vector3(attacker.x, attacker.y - 1.5, attacker.z);
         const targetPos = { x: target.x, z: target.z };
-        Game.SoundManager.playBombDrop();
+        Game.SoundManager.playBombDrop(targetPos);
         Game.EffectsManager.dropBomb(startPos, forward, targetPos, () => {
           if (target && target.hp > 0) {
             this.applyDamage(target, dmgBomb);
@@ -191,7 +250,7 @@
         const lp = new THREE.Vector3(attacker.x, attacker.y + 4.5, attacker.z);
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
         const dmgAA = this.computeDamage(attacker, target);
-        if (Game.SoundManager.playAAMissile) Game.SoundManager.playAAMissile(); else Game.SoundManager.playMissileLaunch();
+        if (Game.SoundManager.playAAMissile) Game.SoundManager.playAAMissile(lp); else Game.SoundManager.playMissileLaunch(lp);
         Game.EffectsManager.launchHomingAAMissile(lp, target, (hitUnit) => {
           if (hitUnit && hitUnit.hp > 0) {
             this.applyDamage(hitUnit, dmgAA);
@@ -212,12 +271,12 @@
         }
       };
 
-      // 3. Pháo phản lực / Xe phóng tên lửa (MLRS): tên lửa 3D bay vòng cung, va chạm mới nổ & trừ máu (G9)
+      // 3. Pháo phản lực / Xe phóng tên lửa (MLRS): tên lửa 3D bay vòng cung, va chạm mới nổ & trừ máu
       if (act === "missile") {
         const lp = new THREE.Vector3(attacker.x, attacker.y + 4.5, attacker.z);
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
         const dmgRocket = this.computeDamage(attacker, target);
-        if (Game.SoundManager.playRocketSalvo) Game.SoundManager.playRocketSalvo(); else Game.SoundManager.playMissileLaunch();
+        if (Game.SoundManager.playRocketSalvo) Game.SoundManager.playRocketSalvo(lp); else Game.SoundManager.playMissileLaunch(lp);
         Game.EffectsManager.spawnTacticalRocket(lp, { x: target.x, z: target.z }, () => {
           if (target && target.hp > 0) {
             this.applyDamage(target, dmgRocket);
@@ -227,13 +286,18 @@
         return;
       }
 
-      // 4. Đạn pháo xe tăng / cơ giới / trực thăng: đạn pháo 3D bay thực tế, chạm mục tiêu mới nổ & gây sát thương (G9)
+      // 4. Pháo xe tăng vs pháo tự động/súng máy hạng nặng (Trực thăng / Xe PK / Xe lội nước)
       if (act === "fire_cannon") {
         const anchors = anim.muzzleAnchors || [];
         const mPos = new THREE.Vector3(attacker.x, attacker.y + 3.2, attacker.z);
         if (anchors.length > 0) anchors[0].getWorldPosition(mPos);
-        Game.EffectsManager.spawnMuzzleFlash(mPos, forward, true);
-        Game.SoundManager.playCannonFire();
+        const isRapidAuto = (attacker.typeId === "helicopter" || attacker.typeId === "aa_vehicle");
+        Game.EffectsManager.spawnMuzzleFlash(mPos, forward, !isRapidAuto);
+        if (isRapidAuto && Game.SoundManager.playMachineGunBurst) {
+          Game.SoundManager.playMachineGunBurst(mPos);
+        } else {
+          Game.SoundManager.playCannonFire(mPos);
+        }
         const dmgCannon = this.computeDamage(attacker, target);
         Game.EffectsManager.spawnCannonShell(mPos, target, () => {
           if (target && target.hp > 0) {
@@ -244,21 +308,26 @@
         return;
       }
 
-      // 5. Bộ binh / Trinh sát: chớp lửa đầu nòng + đường đạn bay nhìn thấy + tia lửa/bụi va chạm (G9)
+      // 5. Bộ binh / Trinh sát: chớp lửa gọn + khói thuốc nhỏ + vệt đạn rất ngắn + va chạm đất/giáp/công trình
       if (act === "fire_infantry") {
         const anchors = anim.muzzleAnchors || [];
         const mPos = new THREE.Vector3(attacker.x, attacker.y + 2.4, attacker.z);
         if (anchors.length > 0) anchors[0].getWorldPosition(mPos);
         Game.EffectsManager.spawnMuzzleFlash(mPos, forward, false);
-        Game.SoundManager.playRifleFire();
+        if (attacker.typeId === "recon" && Game.SoundManager.playMachineGunBurst) {
+          Game.SoundManager.playMachineGunBurst(mPos);
+        } else {
+          Game.SoundManager.playRifleFire(mPos);
+        }
         const tHit = new THREE.Vector3(target.x + (Math.random() - 0.5) * 1.4, (target.y || 0) + 1.6, target.z + (Math.random() - 0.5) * 1.4);
-        const isMetal = !(target.spec && target.spec.cat === "infantry");
-        Game.EffectsManager.spawnBulletTracer(mPos, tHit, isMetal);
+        const isBld = !target.typeId;
+        const surface = isBld ? "building" : ((target.spec && target.spec.cat === "infantry") ? "ground" : "metal");
+        Game.EffectsManager.spawnBulletTracer(mPos, tHit, surface);
       } else if (act === "intercept") {
         const lp = new THREE.Vector3(attacker.x, attacker.y + 3.2, attacker.z);
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
         Game.EffectsManager.launchMissile(lp, false, true);
-        Game.SoundManager.playMissileLaunch();
+        Game.SoundManager.playMissileLaunch(lp);
       }
 
       const dmg = this.computeDamage(attacker, target);
@@ -375,7 +444,20 @@
 
     handleDestruction: function (target) {
       const pos = new THREE.Vector3(target.x, target.y || 0, target.z);
-      Game.EffectsManager.spawnGroundExplosion(pos);
+      const isBuilding = Game.BuildingManager && Game.BuildingManager.buildings.indexOf(target) !== -1;
+      const isInfantry = target.spec && target.spec.cat === "infantry";
+      const isAirUnit  = target.spec && target.spec.domain === "air";
+
+      if (!isBuilding && !isInfantry) {
+        if (isAirUnit) {
+          Game.EffectsManager.spawnAirExplosion(pos);
+        } else if (Game.MatchManager && (target === Game.MatchManager.enemyHQ || target === Game.MatchManager.playerHQ)) {
+          if (Game.EffectsManager.spawnWeaponExplosion) Game.EffectsManager.spawnWeaponExplosion(pos, "bomb", false);
+          else Game.EffectsManager.spawnGroundExplosion(pos);
+        } else {
+          Game.EffectsManager.spawnGroundExplosion(pos);
+        }
+      }
 
       const mm = Game.MatchManager;
       if (mm && target === mm.enemyHQ) {
@@ -414,7 +496,12 @@
         }
 
         let target = u.attackTarget;
-        if (target && (target.hp <= 0 || !this.canUnitHitTarget(u, target))) {
+        // Giữ nguyên mục tiêu đang khóa cho đến khi chết hoặc không thể nhắm nữa (KHÔNG xóa mất khi máy bay đang cất cánh/bay tới!)
+        if (target && (target.hp <= 0 || !this.canUnitTarget(u, target))) {
+          u.attackTarget = null;
+          target = null;
+        }
+        if (target && u.spec.domain === "air" && (u.ammo <= 0 || u.airState === "returning" || u.airState === "landing" || u.airState === "resupplying")) {
           u.attackTarget = null;
           target = null;
         }
@@ -422,18 +509,21 @@
         if (target) {
           const dist = Math.hypot(target.x - u.x, target.z - u.z);
           const effRange = (u.spec.range || 35) + (target.radius || 0);
+          const canSeeTarget = (u.faction !== "player") || !Game.FogOfWar || Game.FogOfWar.isVisible(target.x, target.z);
 
-          if (dist <= effRange) {
+          if (dist <= effRange && canSeeTarget && this.canUnitHitTarget(u, target)) {
             if (u.spec.domain !== "air") {
               u.path = [];
               u.moveTarget = null;
               u.status = "Đang giao tranh";
+            } else if (u.airState === "en_route") {
+              u.airState = "on_mission";
             }
             if (u.fireTimer <= 0) {
               this.performAttack(u, target);
               u.fireTimer = u.spec.fireRate || 1.5;
             }
-          } else if (u.spec.spd > 0 && !u.moveTarget) {
+          } else if (u.spec.domain !== "air" && u.spec.spd > 0 && !u.moveTarget) {
             // Tản đội hình theo vòng cung quanh mục tiêu dựa theo ID đơn vị để không dồn chồng lên nhau (G9-CP2)
             const baseAngle = Math.atan2(u.z - target.z, u.x - target.x);
             const spreadOffset = (((u.id % 7) - 3) * 0.28);
@@ -457,12 +547,14 @@
               u.path = [];
               u.moveTarget = null;
               u.status = "Đang giao tranh";
+            } else if (u.airState === "en_route") {
+              u.airState = "on_mission";
             }
             if (u.fireTimer <= 0) {
               this.performAttack(u, autoTarget);
               u.fireTimer = u.spec.fireRate || 1.5;
             }
-          } else if (!u.moveTarget) {
+          } else if (u.spec.domain !== "air" && !u.moveTarget) {
             // Khi đang đứng yên mà thấy địch trong tầm nhìn -> chủ động áp sát đánh (cả quân ta lẫn AI địch)
             const spotted = this.findNearestOpponentInVision(u);
             if (spotted) {

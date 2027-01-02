@@ -23,7 +23,7 @@
     mobileInfoMini: false,
 
     isMobileDevice: function () {
-      return window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+      return window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) || (navigator.maxTouchPoints > 0 && window.innerWidth <= 1280);
     },
 
     // G9-CP3: Mở chi tiết 1 nhóm HUD trên điện thoại & tự đóng các nhóm HUD khác -> TUYỆT ĐỐI KHÔNG ĐÈ NHAU
@@ -107,11 +107,43 @@
         return;
       }
       bar.classList.remove("hidden");
-      if (lbl) lbl.textContent = isValid ? ("Đặt " + name) : (reason ? reason.slice(0, 24) : "Chỗ này không đặt được");
+      if (lbl) {
+        lbl.textContent = isValid ? name : (reason ? reason.slice(0, 28) : "Vị trí không hợp lệ");
+        lbl.classList.toggle("invalid", !isValid);
+      }
       if (btnOk) {
         btnOk.classList.toggle("invalid", !isValid);
         btnOk.classList.toggle("active", !!isValid);
       }
+    },
+
+    // G9-CP4: Đặt cụm nút V / X ngay cạnh mép trước công trình 3D (tự lật lên trên nếu sát đáy, luôn kẹp trong vùng an toàn)
+    positionMobilePlaceBar: function (screenX, frontEdgeY, backEdgeY) {
+      const bar = document.getElementById("mobile-place-bar");
+      if (!bar || bar.classList.contains("hidden")) return;
+
+      const vw = window.innerWidth || document.documentElement.clientWidth || 1;
+      const vh = window.innerHeight || document.documentElement.clientHeight || 1;
+      const barW = Math.max(120, bar.offsetWidth || 130);
+      const barH = Math.max(66, bar.offsetHeight || 72);
+
+      const minX = barW * 0.5 + 14;
+      const maxX = Math.max(minX, vw - barW * 0.5 - 14);
+      const clampedX = Math.max(minX, Math.min(maxX, screenX));
+
+      const safeTop = 44;
+      const safeBottom = vh - barH - 46;
+      let targetY = frontEdgeY + 8;
+
+      // Nếu nhà sát mép dưới màn hình thì tự lật cụm V / X lên ngay phía trên công trình cho dễ bấm
+      if (targetY > safeBottom) {
+        const aboveY = backEdgeY - barH - 8;
+        targetY = aboveY >= safeTop ? aboveY : safeBottom;
+      }
+      const clampedY = Math.max(safeTop, Math.min(Math.max(safeTop, safeBottom), targetY));
+
+      bar.style.left = Math.round(clampedX) + "px";
+      bar.style.top  = Math.round(clampedY) + "px";
     },
 
     init: function () {
@@ -200,17 +232,25 @@
       const container = document.getElementById("dock-cards");
       container.innerHTML = "";
 
-      // Tab Xây dựng căn cứ (G3)
+      // Tab Xây dựng căn cứ (G3) + hiển thị giới hạn Kho hậu cần (tối đa 2)
       if (category === "build") {
         const bList = Game.BUILDING_CATALOG.filter(b => b.buildable);
         bList.forEach(b => {
+          const limInfo = (Game.BuildingManager && Game.BuildingManager.canBuildType)
+            ? Game.BuildingManager.canBuildType(b.id, "player")
+            : { ok: true, current: 0, max: null };
+          const atLimit = limInfo.max !== null && !limInfo.ok;
           const card = document.createElement("div");
-          card.className = "unit-card" + (Game.BuildingManager && Game.BuildingManager.placingTypeId === b.id ? " selected" : "");
+          card.className = "unit-card" +
+            (Game.BuildingManager && Game.BuildingManager.placingTypeId === b.id ? " selected" : "") +
+            (atLimit ? " at-limit" : "");
+          const limTag = limInfo.max !== null ? (" • " + limInfo.current + "/" + limInfo.max) : "";
           card.innerHTML =
             '<div class="unit-card-icon"><svg width="44" height="24" viewBox="0 0 44 24"><rect x="6" y="8" width="32" height="14" rx="2" fill="#7d9468"/><rect x="14" y="3" width="16" height="6" rx="1" fill="#b7d49c"/></svg></div>' +
             '<div class="unit-card-name">' + b.name + '</div>' +
-            '<div class="unit-card-sub">' + b.cost.money + ' Tiền' + (b.cost.oil ? ' • ' + b.cost.oil + ' Dầu' : '') + '</div>';
-          card.addEventListener("click", () => {
+            '<div class="unit-card-sub">' + (atLimit ? ('Tối đa ' + limInfo.current + '/' + limInfo.max) : (b.cost.money + ' Tiền' + (b.cost.oil ? ' • ' + b.cost.oil + ' Dầu' : '') + limTag)) + '</div>';
+          card.addEventListener("click", (e) => {
+            e.stopPropagation();
             if (Game.BuildingManager.placingTypeId === b.id) {
               Game.BuildingManager.cancelPlacement();
               card.classList.remove("selected");
@@ -254,13 +294,22 @@
       document.querySelectorAll(".unit-card").forEach(c => c.classList.remove("selected"));
     },
 
+    refreshBuildDockIfActive: function () {
+      if (this.activeCategory === "build") {
+        this.renderUnitDock("build");
+      }
+    },
+
     updateHQBar: function () {
       const el = document.getElementById("hq-status-bar");
       const mm = Game.MatchManager;
       if (!el || !mm || !mm.playerHQ) return;
-      const engCount = Game.UnitManager.units.filter(u => u.typeId === "engineer" && u.faction === "player").length;
-      const truckCount = Game.UnitManager.units.filter(u => u.typeId === "oil_truck" && u.faction === "player").length;
-      el.textContent = "Nhà chính: " + mm.playerHQ.hp + "/" + mm.playerHQ.maxHp + " HP • Công binh: " + engCount + " • Xe dầu: " + truckCount;
+      const bm = Game.BuildingManager;
+      const engCount = bm && bm.countOwnedUnits ? bm.countOwnedUnits("engineer", "player") : 0;
+      const truckCount = bm && bm.countOwnedUnits ? bm.countOwnedUnits("oil_truck", "player") : 0;
+      const depotCount = bm && bm.countBuildingsOfType ? bm.countBuildingsOfType("supply_depot", "player") : 0;
+      const L = Game.CONFIG.LIMITS || { MAX_ENGINEERS: 5, MAX_OIL_TRUCKS: 2, MAX_SUPPLY_DEPOTS: 2 };
+      el.textContent = "Nhà chính: " + mm.playerHQ.hp + "/" + mm.playerHQ.maxHp + " HP • Công binh: " + engCount + "/" + L.MAX_ENGINEERS + " • Xe dầu: " + truckCount + "/" + L.MAX_OIL_TRUCKS + " • Kho: " + depotCount + "/" + L.MAX_SUPPLY_DEPOTS;
     },
 
     tickLivePanel: function (dt) {
@@ -517,11 +566,16 @@
       structure.spec.recruits.forEach(uid => {
         const uspec = Game.getUnitSpec(uid);
         if (!uspec) return;
+        const limInfo = (Game.BuildingManager && Game.BuildingManager.canRecruitUnitType)
+          ? Game.BuildingManager.canRecruitUnitType(uid, structure.faction || "player")
+          : { ok: true, total: 0, max: null };
+        const atLimit = limInfo.max !== null && !limInfo.ok;
+        const limBadge = limInfo.max !== null ? (' (' + limInfo.total + '/' + limInfo.max + ')') : '';
         const btn = document.createElement("button");
-        btn.className = "recruit-btn";
+        btn.className = "recruit-btn" + (atLimit ? " at-limit" : "");
         btn.innerHTML =
-          '<span>+ ' + uspec.name + '</span>' +
-          '<span class="recruit-cost">' + uspec.cost.money + 'T' + (uspec.cost.oil ? ' • ' + uspec.cost.oil + 'D' : '') + '</span>';
+          '<span>+ ' + uspec.name + limBadge + '</span>' +
+          '<span class="recruit-cost">' + (atLimit ? 'Đã tối đa' : (uspec.cost.money + 'T' + (uspec.cost.oil ? ' • ' + uspec.cost.oil + 'D' : ''))) + '</span>';
         btn.addEventListener("click", () => {
           Game.BuildingManager.recruitUnit(structure, uid);
         });
@@ -612,24 +666,43 @@
         });
       }
 
-      const btnPlaceConfirm = document.getElementById("btn-place-confirm");
-      const btnPlaceCancel = document.getElementById("btn-place-cancel");
-      if (btnPlaceConfirm) {
-        btnPlaceConfirm.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
-            Game.BuildingManager.confirmPlacement(Game.BuildingManager.ghostPos.x, Game.BuildingManager.ghostPos.z);
-          }
+      const placeBar = document.getElementById("mobile-place-bar");
+      if (placeBar) {
+        ["touchstart", "touchmove", "mousedown"].forEach(evtName => {
+          placeBar.addEventListener(evtName, (e) => e.stopPropagation(), { passive: true });
         });
       }
+      const btnPlaceConfirm = document.getElementById("btn-place-confirm");
+      const btnPlaceCancel = document.getElementById("btn-place-cancel");
+      let lastPlaceBtnTap = 0;
+      const runConfirmPlace = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const now = performance.now();
+        if (now - lastPlaceBtnTap < 260) return;
+        lastPlaceBtnTap = now;
+        if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
+          Game.BuildingManager.confirmPlacement(Game.BuildingManager.ghostPos.x, Game.BuildingManager.ghostPos.z);
+        }
+      };
+      const runCancelPlace = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const now = performance.now();
+        if (now - lastPlaceBtnTap < 260) return;
+        lastPlaceBtnTap = now;
+        if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+        if (Game.BuildingManager) Game.BuildingManager.cancelPlacement();
+        if (Game.UnitManager) Game.UnitManager.cancelSpecialModes();
+        this.clearDockSelection();
+      };
+      if (btnPlaceConfirm) {
+        btnPlaceConfirm.addEventListener("touchend", runConfirmPlace, { passive: false });
+        btnPlaceConfirm.addEventListener("click", runConfirmPlace);
+      }
       if (btnPlaceCancel) {
-        btnPlaceCancel.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
-          if (Game.BuildingManager) Game.BuildingManager.cancelPlacement();
-          if (Game.UnitManager) Game.UnitManager.cancelSpecialModes();
-          this.clearDockSelection();
-        });
+        btnPlaceCancel.addEventListener("touchend", runCancelPlace, { passive: false });
+        btnPlaceCancel.addEventListener("click", runCancelPlace);
       }
 
       const btnFullscreen = document.getElementById("btn-fullscreen");
@@ -706,11 +779,32 @@
         });
       }
 
+      const syncSoundBtn = () => {
+        const en = !!(Game.SoundManager && Game.SoundManager.enabled);
+        btnSound.textContent = "Âm thanh: " + (en ? "Bật" : "Tắt");
+        btnSound.classList.toggle("active", en);
+      };
+      syncSoundBtn();
+
       btnSound.addEventListener("click", () => {
         const next = !Game.SoundManager.enabled;
         Game.SoundManager.setEnabled(next);
-        btnSound.textContent = "Âm thanh: " + (next ? "Bật" : "Tắt");
-        btnSound.classList.toggle("active", next);
+        syncSoundBtn();
+      });
+
+      // G11: Liên kết thanh trượt điều chỉnh âm lượng tổng & từng nhóm âm thanh trong Menu Tạm dừng
+      ["master", "combat", "vehicles", "ambient", "ui"].forEach(grp => {
+        const slider = document.getElementById("vol-" + grp);
+        const valEl = document.getElementById("vol-" + grp + "-val");
+        if (!slider || !Game.SoundManager || !Game.SoundManager.volumes) return;
+        const initPct = Math.round((Game.SoundManager.volumes[grp] || 0) * 100);
+        slider.value = String(initPct);
+        if (valEl) valEl.textContent = initPct + "%";
+        slider.addEventListener("input", () => {
+          const pct = Math.max(0, Math.min(100, parseInt(slider.value, 10) || 0));
+          if (valEl) valEl.textContent = pct + "%";
+          Game.SoundManager.setGroupVolume(grp, pct / 100);
+        });
       });
 
       btnTactical.addEventListener("click", () => {
@@ -773,6 +867,7 @@
           this.togglePause();
         } else if (e.code === "Escape") {
           Game.UnitManager.cancelSpecialModes();
+          if (Game.BuildingManager) Game.BuildingManager.cancelPlacement();
           this.clearDockSelection();
         }
       });

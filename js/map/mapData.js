@@ -29,8 +29,8 @@
   }
 
   const VALLEY_BRIDGES = [
-    { id: "bridge_east", x: 180,  z: getValleyRiverCenterZ(180),  width: 15.0, length: 56, deckY: 2.0 },
-    { id: "bridge_west", x: -260, z: getValleyRiverCenterZ(-260), width: 14.0, length: 56, deckY: 2.0 }
+    { id: "bridge_east", x: 180,  z: getValleyRiverCenterZ(180),  width: 18.0, length: 58, deckY: 2.0 },
+    { id: "bridge_west", x: -260, z: getValleyRiverCenterZ(-260), width: 18.0, length: 58, deckY: 2.0 }
   ];
 
   const VALLEY_ZONES = {
@@ -64,8 +64,8 @@
   }
 
   const DESERT_BRIDGES = [
-    { id: "bridge_desert_center", x: -120, z: getDesertRiverCenterZ(-120), width: 16.0, length: 54, deckY: 2.0 },
-    { id: "bridge_desert_east",   x: 310,  z: getDesertRiverCenterZ(310),  width: 15.0, length: 54, deckY: 2.0 }
+    { id: "bridge_desert_center", x: -120, z: getDesertRiverCenterZ(-120), width: 18.0, length: 56, deckY: 2.0 },
+    { id: "bridge_desert_east",   x: 310,  z: getDesertRiverCenterZ(310),  width: 18.0, length: 56, deckY: 2.0 }
   ];
 
   const DESERT_ZONES = {
@@ -232,26 +232,27 @@
     return h;
   }
 
-  function isOnBridge(x, z) {
+  function getBridgeAt(x, z, extraX, extraZ) {
     const bridges = getActiveBridges();
+    const ex = extraX || 0;
+    const ez = extraZ || 0;
     for (let i = 0; i < bridges.length; i++) {
       const b = bridges[i];
-      if (Math.abs(x - b.x) <= b.width * 0.54 && Math.abs(z - b.z) <= b.length * 0.54) {
-        return true;
+      // Lòng cầu an toàn trừ 2 bó vỉa 1.0m ở hai bên, cộng thêm biên nếu gọi hàm với extraX/extraZ
+      if (Math.abs(x - b.x) <= (b.width * 0.5 - 0.6) + ex && Math.abs(z - b.z) <= (b.length * 0.5 + 1.8) + ez) {
+        return b;
       }
     }
-    return false;
+    return null;
+  }
+
+  function isOnBridge(x, z) {
+    return !!getBridgeAt(x, z, 0, 0);
   }
 
   function getBridgeDeckY(x, z) {
-    const bridges = getActiveBridges();
-    for (let i = 0; i < bridges.length; i++) {
-      const b = bridges[i];
-      if (Math.abs(x - b.x) <= b.width * 0.54 && Math.abs(z - b.z) <= b.length * 0.54) {
-        return b.deckY;
-      }
-    }
-    return bridges[0].deckY;
+    const b = getBridgeAt(x, z, 1.5, 4.0);
+    return b ? b.deckY : getActiveBridges()[0].deckY;
   }
 
   function getTerrainSlope(x, z) {
@@ -303,6 +304,7 @@
     getMainRoadX: function (z) { return isDesertMap() ? getDesertCentralRoadX(z) : getValleyEastRoadX(z); },
     getRoadDistance: getRoadDistance,
     getTerrainHeight: getTerrainHeight,
+    getBridgeAt: getBridgeAt,
     isOnBridge: isOnBridge,
     getBridgeDeckY: getBridgeDeckY,
     getTerrainSlope: getTerrainSlope,

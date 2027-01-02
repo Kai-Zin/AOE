@@ -63,27 +63,39 @@
       if (Game.SoundManager && Game.SoundManager.playOilDelivered) Game.SoundManager.playOilDelivered();
     },
 
-    addStorageBonus: function (bonus) {
-      if (!bonus) return;
-      for (const k in bonus) {
-        if (bonus.hasOwnProperty(k) && this.caps.hasOwnProperty(k)) {
-          this.caps[k] += bonus[k];
+    // Tính lại sức chứa kho động từ mức gốc + tổng storageBonus của các công trình ĐÃ HOÀN THÀNH của người chơi
+    // Đảm bảo KHÔNG BAO GIỜ cộng trùng khi tải lại game hoặc trừ nhầm khi phá kho địch
+    recalcCaps: function () {
+      const ECO = Game.CONFIG.ECONOMY;
+      let maxMoney = ECO.MAX_MONEY;
+      let maxOil = ECO.MAX_OIL;
+
+      if (Game.BuildingManager && Game.BuildingManager.buildings) {
+        const blds = Game.BuildingManager.buildings;
+        for (let i = 0; i < blds.length; i++) {
+          const b = blds[i];
+          if (b.faction === "player" && b.hp > 0 && b.state === "completed" && b.spec && b.spec.storageBonus) {
+            maxMoney += b.spec.storageBonus.money || 0;
+            maxOil += b.spec.storageBonus.oil || 0;
+          }
         }
       }
+
+      this.caps.money = maxMoney;
+      this.caps.oil = maxOil;
+      if (this.resources.money > this.caps.money) this.resources.money = this.caps.money;
+      if (this.resources.oil > this.caps.oil) this.resources.oil = this.caps.oil;
+      return this.caps;
+    },
+
+    addStorageBonus: function () {
+      this.recalcCaps();
       this.recalcIncome();
       this.notifyHUD();
     },
 
-    removeStorageBonus: function (bonus) {
-      if (!bonus) return;
-      const ECO = Game.CONFIG.ECONOMY;
-      const minCaps = { money: ECO.MAX_MONEY, oil: ECO.MAX_OIL };
-      for (const k in bonus) {
-        if (bonus.hasOwnProperty(k) && this.caps.hasOwnProperty(k)) {
-          this.caps[k] = Math.max(minCaps[k], this.caps[k] - bonus[k]);
-          if (this.resources[k] > this.caps[k]) this.resources[k] = this.caps[k];
-        }
-      }
+    removeStorageBonus: function () {
+      this.recalcCaps();
       this.recalcIncome();
       this.notifyHUD();
     },

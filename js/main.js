@@ -24,6 +24,7 @@
   Game.CombatManager.init();
   Game.SquadManager.init();
   Game.MatchManager.init();
+  if (Game.SaveManager) Game.SaveManager.init();
   Game.CameraController.init();
   Game.UnitManager.init();
   Game.AIController.init();
@@ -60,6 +61,7 @@
       Game.HudController.updateClock(SimState.elapsedTime);
       Game.TerrainBuilder.updateEnvironment(simDt, SimState.elapsedTime);
       Game.EffectsManager.update(simDt);
+      if (Game.SoundManager && Game.SoundManager.update) Game.SoundManager.update(simDt);
       Game.UnitManager.update(simDt);
       Game.EconomyManager.update(simDt);
       Game.LogisticsManager.update(simDt);
@@ -68,8 +70,12 @@
       Game.FogOfWar.update(simDt);
       Game.AIController.update(simDt);
       Game.HudController.tickLivePanel(simDt);
+      if (Game.SaveManager) Game.SaveManager.update(simDt);
     }
 
+    if (Game.BuildingManager && Game.BuildingManager.updatePlacementUI) {
+      Game.BuildingManager.updatePlacementUI();
+    }
     Game.Engine.render();
     Game.Minimap.render();
   }

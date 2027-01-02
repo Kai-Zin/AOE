@@ -14,6 +14,8 @@
     fillLight: null,
     rimLight: null,
     skyDome: null,
+    wakeLock: null,
+    wakeLockBound: false,
 
     init: function () {
       this.canvas = document.getElementById("game-canvas");
@@ -96,6 +98,41 @@
       });
       setTimeout(() => this.onResize(), 250);
       setTimeout(() => this.onResize(), 700);
+      this.bindWakeLock();
+    },
+
+    // G9-CP4: Khóa chế độ tắt màn hình khi đang chơi game (Screen Wake Lock API cho Web/Chrome/PWA)
+    requestWakeLock: function () {
+      try {
+        if (!navigator.wakeLock || !navigator.wakeLock.request) return;
+        if (document.hidden || this.wakeLock) return;
+        const p = navigator.wakeLock.request("screen");
+        if (p && p.then) {
+          p.then((sentinel) => {
+            this.wakeLock = sentinel;
+            sentinel.addEventListener("release", () => {
+              this.wakeLock = null;
+            });
+          }).catch(() => {});
+        }
+      } catch (e) {}
+    },
+
+    bindWakeLock: function () {
+      if (this.wakeLockBound) return;
+      this.wakeLockBound = true;
+      const tryAcquire = () => this.requestWakeLock();
+      window.addEventListener("touchstart", tryAcquire, { passive: true });
+      window.addEventListener("mousedown", tryAcquire, { passive: true });
+      window.addEventListener("keydown", tryAcquire, { passive: true });
+      window.addEventListener("focus", tryAcquire);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+          this.wakeLock = null;
+          this.requestWakeLock();
+        }
+      });
+      this.requestWakeLock();
     },
 
     buildSkyDome: function (mapId) {

@@ -48,6 +48,7 @@
 
     bindEvents: function () {
       // Nút trên Menu chính
+      const btnContinue = document.getElementById("btn-menu-continue");
       const btnStart = document.getElementById("btn-menu-start");
       const btnGuide = document.getElementById("btn-menu-guide");
       // Bộ chọn bản đồ DESERT FRONT / Thung Lũng Sông Xanh (G8)
@@ -63,10 +64,26 @@
         });
       });
 
+      if (btnContinue) {
+        btnContinue.addEventListener("click", () => {
+          const isMobile = window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+          if (isMobile) this.requestFullscreenMode();
+          if (Game.Engine && Game.Engine.requestWakeLock) Game.Engine.requestWakeLock();
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          if (Game.SaveManager && Game.SaveManager.loadGame()) {
+            this.hideAllOverlays();
+            this.inMainMenu = false;
+            this.setPaused(false);
+          } else {
+            Game.HudController.showToast("Không tìm thấy dữ liệu trận lưu hợp lệ!", true);
+          }
+        });
+      }
       if (btnStart) {
         btnStart.addEventListener("click", () => {
           const isMobile = window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
           if (isMobile) this.requestFullscreenMode();
+          if (Game.Engine && Game.Engine.requestWakeLock) Game.Engine.requestWakeLock();
           this.hideAllOverlays();
           this.inMainMenu = false;
           this.applySelectedMap();
@@ -213,6 +230,10 @@
       this.hideAllOverlays();
       this.inMainMenu = true;
       this.setPaused(true);
+      const btnContinue = document.getElementById("btn-menu-continue");
+      if (btnContinue) {
+        btnContinue.classList.toggle("hidden", !(Game.SaveManager && Game.SaveManager.hasSave()));
+      }
       if (this.elMainMenu) this.elMainMenu.classList.remove("hidden");
     },
 
@@ -223,6 +244,7 @@
     showPauseMenu: function () {
       if (this.inMainMenu) return;
       this.setPaused(true);
+      if (Game.SaveManager && Game.SaveManager.saveGame) Game.SaveManager.saveGame();
       if (this.elPauseOverlay) this.elPauseOverlay.classList.remove("hidden");
     },
 
@@ -256,6 +278,7 @@
         stats.textContent = "Thời gian: " + m + ":" + s + " • Quân còn lại: " + playerUnits + " • Tiền: " + money + " • Dầu: " + oil;
       }
 
+      if (Game.SaveManager && Game.SaveManager.clearSave) Game.SaveManager.clearSave();
       this.elResultOverlay.classList.remove("hidden");
     }
   };

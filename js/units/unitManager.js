@@ -553,6 +553,12 @@
         icbmState: isICBM ? "ready" : null,
         icbmTimer: 0,
         icbmTargetPos: null,
+        lastKnownTargetPos: null,
+        stuckTimer: 0,
+        lastCheckX: x,
+        lastCheckZ: z,
+        progressTimer: 0,
+        rerouteCooldown: 0,
         animPhase: Math.random() * Math.PI * 2,
         recoilTimer: 0
       };
@@ -702,6 +708,114 @@
       this.setSelection(picked, null, null, null);
     },
 
+    // Điều động 1 đơn vị Không quân bay thẳng tới tấn công mục tiêu địch (hỗ trợ từ mọi trạng thái trừ đang tiếp tế)
+    dispatchAirAttack: function (u, target, label) {
+      if (!u || u.spec.domain !== "air" || !target || target.hp <= 0) {
+        return { ok: false, reason: "Mục tiêu không hợp lệ." };
+      }
+      if (u.airState === "resupplying" || u.airState === "landing") {
+        return { ok: false, reason: u.spec.name + " đang tiếp tế tại sân bay, vui lòng chờ xong." };
+      }
+      if (u.ammo <= 0) {
+        u.airState = "returning";
+        u.attackTarget = null;
+        return { ok: false, reason: u.spec.name + " đã hết đạn, đang quay về sân bay tiếp tế." };
+      }
+
+      u.attackTarget = target;
+      u.missionCenter = { x: target.x, z: target.z };
+      u.lastKnownTargetPos = { x: target.x, z: target.z };
+      u.missionTimer = u.typeId === "fighter_jet" ? 18.0 : 22.0;
+
+      if (u.airState === "parked") {
+        u.airState = "taking_off";
+        u.status = "Cất cánh tấn công " + label;
+        if (Game.SoundManager && Game.SoundManager.playAircraftTakeoff) {
+          Game.SoundManager.playAircraftTakeoff(u.typeId === "fighter_jet", u);
+        }
+      } else {
+        u.airState = "en_route";
+        u.status = "Bay tới tấn công " + label;
+      }
+      return { ok: true };
+    },
+
+    // Lệnh TẤN CÔNG TRỰC TIẾP dùng chung cho cả Không quân, Bộ binh, Xe tăng, Phòng không và ICBM
+    issueAttackOrder: function (target, label) {
+      if (!target || target.hp <= 0 || this.selectedUnits.length === 0) return false;
+
+      // Bảo vệ Fog of War: không cho khóa mục tiêu đang ẩn ngoài tầm trinh sát
+      if (Game.FogOfWar && !Game.FogOfWar.isVisible(target.x, target.z)) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast("Mục tiêu nằm ngoài vùng đang trinh sát!", true);
+        return false;
+      }
+
+      const targetLabel = label || (target.spec ? target.spec.name : (target.name || "mục tiêu địch"));
+      let atkCount = 0;
+      let lastReason = "";
+
+      for (let i = 0; i < this.selectedUnits.length; i++) {
+        const u = this.selectedUnits[i];
+        const canTarget = Game.CombatManager && Game.CombatManager.canUnitTarget
+          ? Game.CombatManager.canUnitTarget(u, target)
+          : (Game.CombatManager && Game.CombatManager.canUnitHitTarget(u, target));
+
+        if (!canTarget) {
+          if (u.spec && u.spec.atk > 0) {
+            const isAirT = target.spec && target.spec.domain === "air";
+            lastReason = isAirT
+              ? (u.spec.name + " không thể bắn mục tiêu trên không.")
+              : (u.spec.name + " không thể tấn công mục tiêu mặt đất.");
+          }
+          continue;
+        }
+
+        if (u.spec.domain === "air") {
+          const res = this.dispatchAirAttack(u, target, targetLabel);
+          if (res.ok) atkCount++;
+          else if (res.reason) lastReason = res.reason;
+          continue;
+        }
+
+        if (u.typeId === "fixed_aa" && u.aaState !== "deployed") {
+          lastReason = "Bệ phòng không chưa triển khai xong.";
+          continue;
+        }
+        if (u.typeId === "icbm" && (u.icbmState !== "ready" || u.ammo <= 0)) {
+          lastReason = "ICBM chưa sẵn sàng hoặc đang nạp đạn.";
+          continue;
+        }
+
+        u.attackTarget = target;
+        u.path = [];
+        u.moveTarget = null;
+        u.stuckTimer = 0;
+        u.status = "Tấn công " + targetLabel;
+        atkCount++;
+      }
+
+      if (atkCount > 0) {
+        for (let i = 0; i < this.selectedUnits.length; i++) {
+          if (this.selectedUnits[i].selRing) this.selectedUnits[i].selRing.visible = true;
+        }
+        if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) {
+          Game.EffectsManager.spawnOrderPing(target.x, target.z, 0xe85848);
+        }
+        if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder();
+        else Game.SoundManager.playMoveOrder("ground");
+        Game.HudController.showToast("Ra lệnh tấn công " + targetLabel + " (" + atkCount + " đơn vị)!", false);
+        Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
+        return true;
+      }
+
+      if (lastReason) {
+        Game.SoundManager.playError();
+        Game.HudController.showToast(lastReason, true);
+      }
+      return false;
+    },
+
     // Hàm ra lệnh dùng chung cho cả Bản đồ 3D và Minimap (Mục tiêu 1 & 4)
     issueCommandAtWorld: function (wx, wz, fromMinimap) {
       if (this.selectedUnits.length === 0) return false;
@@ -717,42 +831,37 @@
         }
       }
 
-      // Kiểm tra mục tiêu Nhà chính địch
+      // Kiểm tra mục tiêu Nhà chính địch (tôn trọng Fog of War)
       const eHQ = Game.MatchManager && Game.MatchManager.enemyHQ;
-      if (eHQ && eHQ.hp > 0 && Math.hypot(wx - eHQ.x, wz - eHQ.z) <= eHQ.radius + 6) {
-        for (let i = 0; i < this.selectedUnits.length; i++) {
-          const u = this.selectedUnits[i];
-          if (Game.CombatManager && Game.CombatManager.canUnitHitTarget(u, eHQ)) {
-            u.attackTarget = eHQ;
-            u.status = "Tấn công Nhà chính địch";
-          }
+      if (eHQ && eHQ.hp > 0 && Math.hypot(wx - eHQ.x, wz - eHQ.z) <= eHQ.radius + 7) {
+        if (!Game.FogOfWar || Game.FogOfWar.isVisible(eHQ.x, eHQ.z)) {
+          return this.issueAttackOrder(eHQ, "Nhà chính đối phương");
         }
-        if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(eHQ.x, eHQ.z, 0xe85848);
-        if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder(); else Game.SoundManager.playMoveOrder("ground");
-        Game.HudController.showToast("Ra lệnh tấn công Nhà chính đối phương!", false);
-        Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
-        return true;
       }
 
-      // Kiểm tra Công trình ĐỊCH -> Ra lệnh tập trung hỏa lực phá hủy (G9-CP3)
+      // Kiểm tra Công trình ĐỊCH (tôn trọng Fog of War)
       const targetBld = Game.BuildingManager && Game.BuildingManager.findBuildingAt(wx, wz);
       if (targetBld && targetBld.faction === "enemy" && targetBld.hp > 0) {
-        let atkAny = false;
-        for (let i = 0; i < this.selectedUnits.length; i++) {
-          const u = this.selectedUnits[i];
-          if (Game.CombatManager && Game.CombatManager.canUnitHitTarget(u, targetBld)) {
-            u.attackTarget = targetBld;
-            u.status = "Tấn công " + targetBld.name;
-            atkAny = true;
-          }
+        if (!Game.FogOfWar || Game.FogOfWar.isVisible(targetBld.x, targetBld.z)) {
+          return this.issueAttackOrder(targetBld, targetBld.name);
         }
-        if (atkAny) {
-          if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(targetBld.x, targetBld.z, 0xe85848);
-          if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder(); else Game.SoundManager.playMoveOrder("ground");
-          Game.HudController.showToast("Ra lệnh phá hủy: " + targetBld.name + "!", false);
-          Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
-          return true;
+      }
+
+      // Kiểm tra Đơn vị ĐỊCH gần điểm chạm trên mặt đất (hỗ trợ cả lệnh trên Minimap lẫn click mặt đất sát địch)
+      let nearEnemy = null;
+      let nearEnemyDist = 11.0;
+      for (let i = 0; i < this.units.length; i++) {
+        const eu = this.units[i];
+        if (eu.faction !== "enemy" || eu.hp <= 0 || !eu.mesh.visible) continue;
+        if (Game.FogOfWar && !Game.FogOfWar.isVisible(eu.x, eu.z)) continue;
+        const d = Math.hypot(wx - eu.x, wz - eu.z);
+        if (d < nearEnemyDist) {
+          nearEnemyDist = d;
+          nearEnemy = eu;
         }
+      }
+      if (nearEnemy) {
+        return this.issueAttackOrder(nearEnemy, nearEnemy.spec.name);
       }
 
       // Kiểm tra Công trường đang xây -> Điều Công binh đến thi công
@@ -820,7 +929,7 @@
           if (u.airState === "parked") {
             u.airState = "taking_off";
             u.status = "Đang cất cánh";
-            if (Game.SoundManager && Game.SoundManager.playAircraftTakeoff) Game.SoundManager.playAircraftTakeoff(u.typeId === "fighter_jet");
+            if (Game.SoundManager && Game.SoundManager.playAircraftTakeoff) Game.SoundManager.playAircraftTakeoff(u.typeId === "fighter_jet", u);
           } else {
             u.airState = "en_route";
             u.status = "Đang bay tới khu vực tác chiến";
@@ -875,13 +984,20 @@
         const row = Math.floor(i / cols);
         const col = i % cols;
         const sepR = this.getSeparationRadius(u);
-        const spacing = Math.max(9.0, sepR * 2.35);
-        const tx = wx + (col - (cols - 1) / 2) * spacing;
-        const tz = wz + (row - (Math.ceil(count / cols) - 1) / 2) * spacing;
+        const spacing = Math.max(8.0, sepR * 2.05);
+        let tx = wx + (col - (cols - 1) / 2) * spacing;
+        let tz = wz + (row - (Math.ceil(count / cols) - 1) / 2) * spacing;
 
-        const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz);
+        // Nếu điểm tản đội hình rơi vào nước/vật cản -> rút về tâm điểm chạm hợp lệ
+        if (!Game.Navigation.canMoveTo(u.spec.moveClass, tx, tz, false).ok) {
+          tx = wx;
+          tz = wz;
+        }
+
+        const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz) ||
+                     ((tx !== wx || tz !== wz) ? Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, wx, wz) : null);
         if (!path) {
-          const why = Game.Navigation.canMoveTo(u.spec.moveClass, tx, tz);
+          const why = Game.Navigation.canMoveTo(u.spec.moveClass, wx, wz);
           lastError = why.ok ? "Không tìm được đường đi hợp lệ tới vị trí này." : why.reason;
           continue;
         }
@@ -889,6 +1005,10 @@
         u.attackTarget = null;
         u.path = path;
         u.moveTarget = path[0];
+        u.stuckTimer = 0;
+        u.progressTimer = 0;
+        u.lastCheckX = u.x;
+        u.lastCheckZ = u.z;
         u.status = "Đang di chuyển";
         movedAny = true;
       }
@@ -924,20 +1044,10 @@
       }
       if (this.selectedUnits.length === 0) return;
 
-      // Kiểm tra chuột phải / chạm vào ĐƠN VỊ ĐỊCH (kể cả máy bay địch trên trời)
+      // Kiểm tra chuột phải / chạm vào ĐƠN VỊ ĐỊCH (kể cả máy bay địch trên trời & xe tăng/bộ binh mặt đất)
       const enemyUnit = this.pickUnitAtScreen(clientX, clientY, "enemy");
       if (enemyUnit) {
-        for (let i = 0; i < this.selectedUnits.length; i++) {
-          const u = this.selectedUnits[i];
-          if (Game.CombatManager && Game.CombatManager.canUnitHitTarget(u, enemyUnit)) {
-            u.attackTarget = enemyUnit;
-            u.status = "Tấn công " + enemyUnit.spec.name;
-          }
-        }
-        if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(enemyUnit.x, enemyUnit.z, 0xe85848);
-        if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder(); else Game.SoundManager.playMoveOrder("ground");
-        Game.HudController.showToast("Ra lệnh tấn công: " + enemyUnit.spec.name, false);
-        Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
+        this.issueAttackOrder(enemyUnit, enemyUnit.spec.name);
         return;
       }
 
@@ -984,8 +1094,8 @@
           a.getWorldPosition(wp);
           Game.EffectsManager.spawnMuzzleFlash(wp, forward, heavy);
         });
-        if (heavy) Game.SoundManager.playCannonFire();
-        else Game.SoundManager.playRifleFire();
+        if (heavy) Game.SoundManager.playCannonFire(u);
+        else Game.SoundManager.playRifleFire(u);
         u.cooldown = heavy ? 1.4 : 0.65;
         u.status = "Đang khai hỏa";
       } else if (u.spec.action === "drop_bomb") {
@@ -1001,7 +1111,7 @@
           ba.getWorldPosition(wp);
           Game.EffectsManager.dropBomb(wp, forward);
         });
-        Game.SoundManager.playBombDrop();
+        Game.SoundManager.playBombDrop(u);
         u.cooldown = 1.5;
         u.status = "Đã thả bom";
       } else if (u.spec.action === "icbm") {
@@ -1024,7 +1134,7 @@
         const lp = new THREE.Vector3();
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
         else lp.set(u.x, u.y + 3.5, u.z);
-        Game.SoundManager.playMissileLaunch();
+        Game.SoundManager.playMissileLaunch(lp);
         Game.EffectsManager.launchMissile(lp, false, u.spec.action === "intercept");
         u.cooldown = 2.5;
         u.status = "Đang phóng";
@@ -1072,6 +1182,8 @@
       if (Game.BuildingManager) Game.BuildingManager.releaseAirfieldSlot(unit);
       const idx = this.units.indexOf(unit);
       if (idx !== -1) this.units.splice(idx, 1);
+      if (Game.HudController && Game.HudController.updateHQBar) Game.HudController.updateHQBar();
+      if (Game.SaveManager && Game.SaveManager.markDirty) Game.SaveManager.markDirty();
       const sIdx = this.selectedUnits.indexOf(unit);
       if (sIdx !== -1) {
         this.selectedUnits.splice(sIdx, 1);
@@ -1130,30 +1242,68 @@
       return (u.spec && u.spec.radius) ? u.spec.radius * 1.15 : 6.5;
     },
 
-    // Kiểm tra vị trí tách xe có an toàn về địa hình không (cho phép đẩy thoát ra khi đang kẹt sát công trình)
+    // Bán kính tách thu gọn khi đi trong hành lang cầu (giúp nhiều xe tăng & bộ binh nối đuôi hoặc tránh nhau mượt mà)
+    getBridgeSeparationRadius: function (u) {
+      if (!u) return 4.0;
+      const tid = u.typeId;
+      if (tid === "icbm") return 7.4;
+      if (tid === "tank" || tid === "missile_launcher" || tid === "fixed_aa") return 5.4;
+      if (tid === "amphibious" || tid === "oil_truck" || tid === "aa_vehicle") return 4.8;
+      return 2.4; // Bộ binh, công binh, trinh sát
+    },
+
+    // Kẹp tọa độ X nằm gọn trong lòng mặt cầu (trừ 2 bó vỉa lan can) -> KHÔNG BAO GIỜ xuyên lan can hay rơi xuống sông
+    clampOnBridgeDeck: function (u) {
+      const MapData = Game.MapData;
+      if (!u || u.spec.domain === "air" || !MapData.getBridgeAt) return;
+      const br = MapData.getBridgeAt(u.x, u.z, 2.5, 0);
+      if (!br) return;
+      const halfUnitW = (u.spec.cat === "infantry") ? 1.8 : 3.2;
+      const safeHalf = Math.max(2.2, br.width * 0.5 - 1.1 - halfUnitW * 0.55);
+      if (u.x < br.x - safeHalf) u.x = br.x - safeHalf;
+      if (u.x > br.x + safeHalf) u.x = br.x + safeHalf;
+    },
+
+    // Kiểm tra vị trí tách xe có an toàn về địa hình không (giữ chặt luật cấm xuyên núi/sông/lan can/công trình)
     isSeparationPosSafe: function (u, x, z) {
       const CONFIG = Game.CONFIG;
       const MapData = Game.MapData;
+      const Nav = Game.Navigation;
       const half = CONFIG.PLAYABLE_SIZE / 2 - 10;
       if (Math.abs(x) > half || Math.abs(z) > half) return false;
       if (u.spec.domain === "air") return true;
-      if (MapData.isOnBridge(x, z)) return true;
+
+      // Nếu đang trên cầu: chỉ cho phép dịch chuyển bên trong lòng cầu an toàn giữa 2 lan can
+      const br = MapData.getBridgeAt ? MapData.getBridgeAt(x, z, 0, 0) : null;
+      if (br) {
+        const halfUnitW = (u.spec.cat === "infantry") ? 1.8 : 3.2;
+        const safeHalf = Math.max(2.2, br.width * 0.5 - 1.1 - halfUnitW * 0.55);
+        return Math.abs(x - br.x) <= safeHalf;
+      }
+
       const h = MapData.getTerrainHeight(x, z);
       const slope = MapData.getTerrainSlope(x, z);
-      if (u.spec.moveClass !== "amphibious" && h < CONFIG.WATER_LEVEL + 0.15) return false;
-      if (slope > 0.56 || h > 17.5) return false;
+      if (u.spec.moveClass !== "amphibious" && h < CONFIG.WATER_LEVEL + 0.25) return false;
+      if (u.spec.moveClass === "infantry") {
+        if (slope > 0.56 || h > 17.5) return false;
+      } else {
+        if (slope > 0.40 || h > 14.2) return false;
+      }
+      if (Nav && Nav.checkStructureCollision && Nav.checkStructureCollision(x, z, 0.3)) return false;
       return true;
     },
 
-    // G9-CP2: Giải thuật tách xe 3 vòng mạnh mẽ + đẩy bật khỏi công trình/Nhà chính -> KHÔNG BAO GIỜ chồng đè lên nhau
+    // G9-CP2 + G10: Giải thuật tách xe 3 vòng có chế độ làn cầu thông minh -> không kẹt cứng trên cầu & không xuyên lan can
     applyUnitSeparation: function (simDt) {
       const len = this.units.length;
       if (len === 0) return;
       const MapData = Game.MapData;
+      const Nav = Game.Navigation;
       const mm = Game.MatchManager;
       const blds = (Game.BuildingManager && Game.BuildingManager.buildings) ? Game.BuildingManager.buildings : [];
 
       const updateUnitMeshPos = (u) => {
+        this.clampOnBridgeDeck(u);
         const rawH = MapData.getTerrainHeight(u.x, u.z);
         const onBridge = MapData.isOnBridge(u.x, u.z);
         const inWater = !onBridge && rawH < Game.CONFIG.WATER_LEVEL + 0.15;
@@ -1165,19 +1315,23 @@
         u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
       };
 
-      // Chạy 3 vòng lặp ngắn để giải hết va chạm dây chuyền khi 4-6 xe tăng tụ cụm
+      // Chạy 3 vòng lặp ngắn để giải hết va chạm dây chuyền
       for (let pass = 0; pass < 3; pass++) {
         // 1. Tách các đơn vị không chồng chéo lên nhau
         for (let i = 0; i < len; i++) {
           const a = this.units[i];
           if (a.spec.domain === "air") continue;
-          const rA = this.getSeparationRadius(a);
+          const aBridge = Nav && Nav.getBridgeCorridorAt ? Nav.getBridgeCorridorAt(a.x, a.z, 12) : null;
 
           for (let j = i + 1; j < len; j++) {
             const b = this.units[j];
             if (b.spec.domain !== a.spec.domain) continue;
-            const rB = this.getSeparationRadius(b);
-            const minDist = rA + rB + 0.6;
+            const bBridge = Nav && Nav.getBridgeCorridorAt ? Nav.getBridgeCorridorAt(b.x, b.z, 12) : null;
+            const onBridgeZone = !!(aBridge || bBridge);
+
+            const rA = onBridgeZone ? this.getBridgeSeparationRadius(a) : this.getSeparationRadius(a);
+            const rB = onBridgeZone ? this.getBridgeSeparationRadius(b) : this.getSeparationRadius(b);
+            const minDist = rA + rB + (onBridgeZone ? 0.3 : 0.6);
 
             const dx = a.x - b.x;
             const dz = a.z - b.z;
@@ -1185,19 +1339,42 @@
 
             if (dist < minDist) {
               const safeDist = dist > 0.05 ? dist : 0.05;
-              const nx = dist > 0.05 ? dx / safeDist : Math.cos((a.id * 1.9 + b.id * 0.7));
-              const nz = dist > 0.05 ? dz / safeDist : Math.sin((a.id * 1.9 + b.id * 0.7));
+              let nx = dist > 0.05 ? dx / safeDist : Math.cos((a.id * 1.9 + b.id * 0.7));
+              let nz = dist > 0.05 ? dz / safeDist : Math.sin((a.id * 1.9 + b.id * 0.7));
               const pen = minDist - dist;
-              const push = Math.min(2.4, pen * 0.48 + 0.18 * simDt * 18);
+              const push = Math.min(onBridgeZone ? 1.55 : 2.4, pen * 0.45 + 0.16 * simDt * 18);
+
+              // Trên cầu: điều phối làn tránh kẹt đối đầu (ngược chiều tách sang 2 làn trái/phải, cùng chiều xếp hàng dọc theo trục cầu)
+              if (onBridgeZone) {
+                const aDirZ = a.moveTarget ? Math.sign(a.moveTarget.z - a.z) : 0;
+                const bDirZ = b.moveTarget ? Math.sign(b.moveTarget.z - b.z) : 0;
+                if (aDirZ !== 0 && bDirZ !== 0 && aDirZ === -bDirZ) {
+                  // Đi ngược chiều nhau trên cầu -> tách nhẹ sang 2 làn phải/trái để vượt nhau không kẹt cứng
+                  nx = aDirZ > 0 ? 0.88 : -0.88;
+                  nz = nz * 0.35;
+                } else {
+                  // Đi cùng chiều hoặc dừng trên cầu -> giảm đẩy ngang ra lan can, ưu tiên giãn cách dọc trục cầu
+                  nx *= 0.45;
+                  if (Math.abs(nz) < 0.25) nz = (a.z >= b.z ? 0.85 : -0.85);
+                }
+                const nLen = Math.hypot(nx, nz) || 1;
+                nx /= nLen;
+                nz /= nLen;
+              }
 
               const aFixed = (a.spec.spd <= 0) || (a.typeId === "fixed_aa" && !a.moveTarget);
               const bFixed = (b.spec.spd <= 0) || (b.typeId === "fixed_aa" && !b.moveTarget);
 
               if (!aFixed && !bFixed) {
-                const nax = a.x + nx * push * 0.5;
-                const naz = a.z + nz * push * 0.5;
-                const nbx = b.x - nx * push * 0.5;
-                const nbz = b.z - nz * push * 0.5;
+                // Nếu 1 đơn vị đang di chuyển gặp 1 đơn vị đứng yên trên cầu -> đơn vị đứng yên nhường đường mạnh hơn
+                let wA = 0.5, wB = 0.5;
+                if (onBridgeZone && a.moveTarget && !b.moveTarget) { wA = 0.22; wB = 0.78; }
+                else if (onBridgeZone && !a.moveTarget && b.moveTarget) { wA = 0.78; wB = 0.22; }
+
+                const nax = a.x + nx * push * wA;
+                const naz = a.z + nz * push * wA;
+                const nbx = b.x - nx * push * wB;
+                const nbz = b.z - nz * push * wB;
                 if (this.isSeparationPosSafe(a, nax, naz)) { a.x = nax; a.z = naz; }
                 if (this.isSeparationPosSafe(b, nbx, nbz)) { b.x = nbx; b.z = nbz; }
               } else if (!aFixed) {
@@ -1323,23 +1500,74 @@
         return;
       }
 
+      // Cập nhật mục tiêu đang khóa cho Không quân (theo dõi mục tiêu di chuyển nhưng tôn trọng Fog of War)
+      if (u.airState === "taking_off" || u.airState === "en_route" || u.airState === "on_mission") {
+        if (u.attackTarget) {
+          if (u.attackTarget.hp <= 0) {
+            u.attackTarget = null;
+            if (u.ammo > 0 && u.missionTimer > 1.5 && Game.CombatManager && Game.CombatManager.findNearestTargetForAir) {
+              const nextT = Game.CombatManager.findNearestTargetForAir(u, 150);
+              if (nextT) {
+                u.attackTarget = nextT;
+                u.missionCenter = { x: nextT.x, z: nextT.z };
+                u.lastKnownTargetPos = { x: nextT.x, z: nextT.z };
+                if (u.airState === "on_mission" && Math.hypot(nextT.x - u.x, nextT.z - u.z) > (u.spec.range || 80) * 0.9) {
+                  u.airState = "en_route";
+                }
+              }
+            }
+          } else {
+            const visibleTarget = (u.faction !== "player") || !Game.FogOfWar || Game.FogOfWar.isVisible(u.attackTarget.x, u.attackTarget.z);
+            if (visibleTarget) {
+              u.missionCenter = { x: u.attackTarget.x, z: u.attackTarget.z };
+              u.lastKnownTargetPos = { x: u.attackTarget.x, z: u.attackTarget.z };
+            }
+          }
+        }
+      }
+
       if (u.airState === "en_route") {
         const mc = u.missionCenter || homePos;
         const dist = steerTowards(mc.x, mc.z, 1.0);
         u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
-        if (dist < (u.typeId === "fighter_jet" ? 42 : 28)) {
+        const engageDist = u.attackTarget
+          ? Math.min((u.spec.range || 80) * 0.82, u.typeId === "fighter_jet" ? 68 : 54)
+          : (u.typeId === "fighter_jet" ? 42 : 28);
+        if (u.attackTarget) {
+          const tName = u.attackTarget.spec ? u.attackTarget.spec.name : (u.attackTarget.name || "mục tiêu");
+          u.status = "Đang áp sát " + tName + " (" + u.ammo + "/" + u.maxAmmo + ")";
+        }
+        if (dist <= engageDist) {
+          // Nếu mục tiêu đã mất dấu trong sương mù tại điểm cuối cùng -> tự tìm địch xung quanh
+          if (u.attackTarget && u.faction === "player" && Game.FogOfWar && !Game.FogOfWar.isVisible(u.attackTarget.x, u.attackTarget.z)) {
+            u.attackTarget = null;
+          }
           u.airState = "on_mission";
           u.status = "Đang tác chiến (" + u.ammo + "/" + u.maxAmmo + " đạn)";
+        }
+        if (u.ammo <= 0) {
+          u.airState = "returning";
+          u.attackTarget = null;
+          u.status = "Hết đạn — Quay về sân bay";
         }
       } else if (u.airState === "on_mission") {
         u.missionTimer -= simDt;
         const mc = u.missionCenter || { x: u.x, z: u.z };
-        const orbitR = u.typeId === "fighter_jet" ? 48 : 26;
-        const angularSpd = u.typeId === "fighter_jet" ? 0.68 : 0.55;
-        u.orbitAngle += angularSpd * simDt;
-        const ox = mc.x + Math.cos(u.orbitAngle) * orbitR;
-        const oz = mc.z + Math.sin(u.orbitAngle) * orbitR;
-        steerTowards(ox, oz, u.typeId === "fighter_jet" ? 0.92 : 0.72);
+        const distToCenter = Math.hypot(mc.x - u.x, mc.z - u.z);
+        const maxChaseDist = (u.spec.range || 80) * 0.95;
+
+        if (u.attackTarget && distToCenter > maxChaseDist) {
+          // Mục tiêu di chuyển ra xa -> chủ động đuổi theo giữ trong tầm vũ khí
+          u.airState = "en_route";
+          steerTowards(mc.x, mc.z, 1.0);
+        } else {
+          const orbitR = u.typeId === "fighter_jet" ? 42 : 24;
+          const angularSpd = u.typeId === "fighter_jet" ? 0.72 : 0.58;
+          u.orbitAngle += angularSpd * simDt;
+          const ox = mc.x + Math.cos(u.orbitAngle) * orbitR;
+          const oz = mc.z + Math.sin(u.orbitAngle) * orbitR;
+          steerTowards(ox, oz, u.typeId === "fighter_jet" ? 0.92 : 0.74);
+        }
         u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
         u.status = "Đang tác chiến (" + u.ammo + "/" + u.maxAmmo + " đạn)";
 
@@ -1438,7 +1666,7 @@
           if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
           const tPos = u.icbmTargetPos || { x: u.x + 80, z: u.z };
 
-          Game.SoundManager.playICBMLaunch();
+          Game.SoundManager.playICBMLaunch(lp);
           Game.EffectsManager.launchBallisticICBM(lp, tPos, (hitPos) => {
             if (Game.CombatManager) Game.CombatManager.applyICBMAreaDamage(u, hitPos);
           });
@@ -1538,13 +1766,20 @@
           }
         }
 
+        if (u.rerouteCooldown > 0) u.rerouteCooldown = Math.max(0, u.rerouteCooldown - simDt);
+
         if (u.spec.domain !== "air" && u.moveTarget) {
           const dx = u.moveTarget.x - u.x;
           const dz = u.moveTarget.z - u.z;
           const dist = Math.hypot(dx, dz);
+          const isIntermediate = u.path && u.path.length > 1;
+          const onBridgeNow = Nav.getBridgeCorridorAt ? !!Nav.getBridgeCorridorAt(u.x, u.z, 10) : false;
+          // Nới nhẹ bán kính chạm waypoint trung gian (đặc biệt trên cầu) để xe không bị khựng lại vì lệch làn 2-3m
+          const reachDist = isIntermediate ? (onBridgeNow ? 5.2 : 3.6) : 2.6;
 
-          if (dist < 2.2) {
-            if (u.path && u.path.length > 1) {
+          if (dist < reachDist) {
+            u.stuckTimer = 0;
+            if (isIntermediate) {
               u.path.shift();
               u.moveTarget = u.path[0];
             } else {
@@ -1559,21 +1794,41 @@
 
             const check = Nav.canMoveTo(u.spec.moveClass, nx, nz, true);
             if (!check.ok) {
-              // Tự tìm đường vòng mới thay vì đứng im kẹt tại vật cản
-              const finalPt = u.path && u.path.length > 0 ? u.path[u.path.length - 1] : null;
-              const reroute = finalPt ? Nav.findPath(u.spec.moveClass, u.x, u.z, finalPt.x, finalPt.z) : null;
-              if (reroute && reroute.length > 0) {
-                u.path = reroute;
-                u.moveTarget = reroute[0];
-              } else {
-                u.path = [];
-                u.moveTarget = null;
-                u.status = "Bị chặn địa hình";
+              // Nếu đang sát mép đầu cầu bị lệch X -> nắn mượt về trục tâm cầu hợp lệ trước khi tìm đường mới
+              const nearBr = Nav.getBridgeCorridorAt ? Nav.getBridgeCorridorAt(u.x, u.z, 16) : null;
+              let nudged = false;
+              if (nearBr) {
+                const toCenterX = Math.sign(nearBr.x - u.x) * Math.min(Math.abs(nearBr.x - u.x), previewStep);
+                const tryX = u.x + toCenterX;
+                const tryZ = u.z + Math.sign(dz) * previewStep * 0.55;
+                if (Nav.canMoveTo(u.spec.moveClass, tryX, tryZ, true).ok) {
+                  u.x = tryX;
+                  u.z = tryZ;
+                  movedDistThisFrame = Math.hypot(toCenterX, previewStep * 0.55);
+                  nudged = true;
+                }
+              }
+
+              if (!nudged) {
+                const finalPt = u.path && u.path.length > 0 ? u.path[u.path.length - 1] : null;
+                const reroute = (finalPt && u.rerouteCooldown <= 0)
+                  ? Nav.findPath(u.spec.moveClass, u.x, u.z, finalPt.x, finalPt.z)
+                  : null;
+                if (reroute && reroute.length > 0) {
+                  u.path = reroute;
+                  u.moveTarget = reroute[0];
+                  u.rerouteCooldown = 0.6;
+                } else if (u.rerouteCooldown <= 0) {
+                  u.path = [];
+                  u.moveTarget = null;
+                  u.status = "Bị chặn địa hình";
+                }
               }
             } else {
               const realStep = previewStep * (check.speedMult || 1.0);
               u.x += (dx / dist) * realStep;
               u.z += (dz / dist) * realStep;
+              this.clampOnBridgeDeck(u);
               movedDistThisFrame = realStep;
 
               const rawH = MapData.getTerrainHeight(u.x, u.z);
@@ -1581,19 +1836,49 @@
                 ? MapData.getBridgeDeckY(u.x, u.z)
                 : (check.inWater ? Game.CONFIG.WATER_LEVEL - 0.15 : rawH);
 
-              u.y = u.spec.domain === "air"
-                ? Math.max(surfaceY, 0) + (u.spec.altitude || 22)
-                : surfaceY;
-
+              u.y = surfaceY;
               u.mesh.position.set(u.x, u.y, u.z);
-              // G7: Xoay thân xe / bộ binh mượt mà theo hướng di chuyển (không xoay tức thời cứng nhắc)
+
               const desiredYaw = Math.atan2(dx, dz);
               let yawDiff = desiredYaw - u.mesh.rotation.y;
               while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
               while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-              const turnSpd = u.spec.cat === "infantry" ? 10.0 : 4.2;
+              const turnSpd = u.spec.cat === "infantry" ? 10.0 : 4.6;
               u.mesh.rotation.y += Math.max(-turnSpd * simDt, Math.min(turnSpd * simDt, yawDiff));
               u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
+            }
+
+            // Phát hiện & tự gỡ kẹt khi nhiều đơn vị cùng qua cầu hoặc hẻm hẹp (luôn tuân thủ địa hình hợp lệ)
+            u.progressTimer = (u.progressTimer || 0) + simDt;
+            if (u.progressTimer >= 0.55) {
+              const deltaMoved = Math.hypot(u.x - (u.lastCheckX || u.x), u.z - (u.lastCheckZ || u.z));
+              u.lastCheckX = u.x;
+              u.lastCheckZ = u.z;
+              u.progressTimer = 0;
+
+              if (deltaMoved < 0.75) {
+                u.stuckTimer = (u.stuckTimer || 0) + 0.55;
+                if (u.stuckTimer >= 1.1 && u.rerouteCooldown <= 0) {
+                  const finalPt = u.path && u.path.length > 0 ? u.path[u.path.length - 1] : null;
+                  if (finalPt && !isIntermediate && Math.hypot(finalPt.x - u.x, finalPt.z - u.z) <= 13.5) {
+                    // Đã đứng rất sát đích nhưng bị đồng đội chiếm đúng điểm -> dừng gọn tại chỗ
+                    u.path = [];
+                    u.moveTarget = null;
+                    u.stuckTimer = 0;
+                    if (u.jobState === "idle") u.status = "Sẵn sàng";
+                  } else if (finalPt) {
+                    const altPath = Nav.findPath(u.spec.moveClass, u.x, u.z, finalPt.x, finalPt.z);
+                    if (altPath && altPath.length > 0) {
+                      u.path = altPath;
+                      u.moveTarget = altPath[0];
+                    }
+                    u.stuckTimer = 0;
+                    u.rerouteCooldown = 1.0;
+                  }
+                }
+              } else {
+                u.stuckTimer = 0;
+              }
             }
           }
         }
