@@ -410,15 +410,15 @@
 
     // ==================== 2. KHỞI TẠO CÁC BỂ PARTICLE & HỆ THỐNG BƯỚC 2 ====================
 
-    // 2A. Khói nổ khối 3D có sáng–tối & đổ bóng (1 InstancedMesh = 1 Draw Call!)
+    // 2A. Khói nổ khối 3D có sáng–tối & đổ bóng (1 InstancedMesh = 1 Draw Call, bề mặt cầu mượt hữu cơ)
     buildVolumetricSmokeSystem: function () {
       const scene = Game.Engine.scene;
-      // IcosahedronGeometry bậc 1 (80 tam giác/khối) biến dạng lồi lõm hữu cơ như cụm mây "bông súp lơ"
-      const geo = new THREE.IcosahedronGeometry(1.0, 1);
+      // SphereGeometry có chỉ mục đỉnh dùng chung -> giữ bình thường mượt mịn (không bị tam giác phẳng như golf ball)
+      const geo = new THREE.SphereGeometry(1.0, 12, 9);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-        const bump = 0.86 + 0.15 * Math.sin(vx * 3.7 + vy * 2.3) * Math.cos(vz * 3.1 - vx * 1.9);
+        const bump = 0.88 + 0.14 * Math.sin(vx * 3.1 + vy * 2.4) * Math.cos(vz * 2.9 - vx * 1.7);
         pos.setXYZ(i, vx * bump, vy * bump, vz * bump);
       }
       geo.computeVertexNormals();

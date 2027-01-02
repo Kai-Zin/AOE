@@ -391,11 +391,12 @@
 
         if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
         if (data.camera && Game.CameraController) {
-          Game.CameraController.jumpTo(data.camera.x, data.camera.z);
           const loadedZ = data.camera.zoom || Game.CONFIG.DEFAULT_ZOOM;
           Game.CameraController.desiredZoom = Math.max(Game.CONFIG.MIN_ZOOM, Math.min(Game.CONFIG.MAX_ZOOM, loadedZ));
+          Game.CameraController.zoom = Game.CameraController.desiredZoom;
+          Game.CameraController.jumpTo(data.camera.x, data.camera.z, true);
         } else {
-          Game.CameraController.jumpTo(mm.playerHQ.x, mm.playerHQ.z);
+          Game.CameraController.jumpTo(mm.playerHQ.x, mm.playerHQ.z, true);
         }
 
         if (Game.SquadManager) Game.SquadManager.renderBar();

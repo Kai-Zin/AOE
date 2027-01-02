@@ -16,16 +16,51 @@
       this.rebuildForMap();
     },
 
+    disposePropsGroup: function () {
+      const scene = Game.Engine.scene;
+      if (!this.propsGroup) return;
+      const disposedGeos = new Set();
+      const disposedMats = new Set();
+      this.propsGroup.traverse(child => {
+        if (child.geometry && !disposedGeos.has(child.geometry)) {
+          disposedGeos.add(child.geometry);
+          child.geometry.dispose();
+        }
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          mats.forEach(m => {
+            if (m && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              // Giữ lại vật liệu dùng chung trong this.materials
+              let isShared = false;
+              for (const k in this.materials) {
+                if (this.materials[k] === m) { isShared = true; break; }
+              }
+              if (!isShared) {
+                if (m.map) m.map.dispose();
+                m.dispose();
+              }
+            }
+          });
+        }
+      });
+      scene.remove(this.propsGroup);
+      this.propsGroup = null;
+    },
+
     rebuildForMap: function () {
       const scene = Game.Engine.scene;
-      if (this.propsGroup) {
-        scene.remove(this.propsGroup);
-      }
+      this.disposePropsGroup();
       this.propsGroup = new THREE.Group();
       scene.add(this.propsGroup);
 
+      if (Game.MathUtils && Game.MathUtils.resetMapSeed) {
+        Game.MathUtils.resetMapSeed(Game.SimState && Game.SimState.mapId);
+      }
+
       Game.MapData.OBSTACLES.length = 0;
       Game.MapData.FOREST_POINTS.length = 0;
+      if (Game.MapData.BATTLE_SMOKE_SITES) Game.MapData.BATTLE_SMOKE_SITES.length = 0;
 
       // Tạm chuyển scene.add của PropsBuilder vào propsGroup để dễ dọn sạch khi đổi bản đồ
       const origAdd = scene.add.bind(scene);
@@ -39,7 +74,7 @@
         const curMap = (Game.SimState && Game.SimState.mapId) || "desert_front";
         if (curMap === "desert_front") {
           this.buildDesertSettlements();
-          this.buildBattlefieldRuinsAndWrecks();
+          this.buildDesertBattlefieldRuins();
           this.buildDesertPalmsAndRocks();
         } else if (curMap === "frozen_front") {
           this.buildFrozenSettlementsAndTrenches();
@@ -51,6 +86,10 @@
         }
       } finally {
         scene.add = origAdd;
+      }
+
+      if (Game.TerrainBuilder && Game.TerrainBuilder.rebuildAtmosphere) {
+        Game.TerrainBuilder.rebuildAtmosphere();
       }
     },
 
@@ -462,7 +501,102 @@
       }
     },
 
-    // G9: Cây cọ sa mạc 3D thật (thân cong + 6 tàu lá cọ xòe cung tự nhiên), bụi cỏ khô & đá sa thạch
+    // Tạo tàu lá cọ uốn cong tự nhiên với gân lá chữ V & đuôi lá rủ xuống (không dùng hộp vuông phẳng!)
+    createCurvedFrondGeometry: function () {
+      const segs = 6;
+      const len = 3.9;
+      const positions = [];
+      const indices = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const z = t * len;
+        // Đường cong vồng lên nhẹ ở gốc rồi rủ cong xuống ở ngọn
+        const y = Math.sin(t * Math.PI * 0.88) * 0.55 - t * t * 1.35;
+        // Bề rộng tàu lá thuôn nhọn ở hai đầu
+        const halfW = (i === 0 ? 0.14 : Math.sin(Math.pow(t, 0.72) * Math.PI) * 0.62 + 0.04);
+        const droop = halfW * 0.34;
+        // 3 đỉnh mỗi lát cắt: mép trái rủ, sống lá giữa cao, mép phải rủ
+        positions.push(-halfW, y - droop, z);
+        positions.push(0, y + 0.05, z);
+        positions.push(halfW, y - droop, z);
+      }
+
+      for (let i = 0; i < segs; i++) {
+        const row = i * 3;
+        const next = (i + 1) * 3;
+        // Nửa trái
+        indices.push(row, next, row + 1);
+        indices.push(row + 1, next, next + 1);
+        // Nửa phải
+        indices.push(row + 1, next + 1, row + 2);
+        indices.push(row + 2, next + 1, next + 2);
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return geo;
+    },
+
+    // Tạo tảng đá xói mòn tự nhiên (nhiều mặt phân tầng, không tròn đều như bóng đồ chơi)
+    createLayeredRockGeometry: function () {
+      const geo = new THREE.IcosahedronGeometry(1.25, 1);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const ang = Math.atan2(vz, vx);
+        const strata = Math.sin(vy * 4.5 + vx * 1.8) * 0.16;
+        const ridge = 0.84 + 0.22 * Math.sin(ang * 3.0 + vy * 2.5) + strata;
+        vx *= ridge;
+        vz *= ridge * 0.92;
+        if (vy < -0.3) vy *= 0.65;
+        else vy *= (0.85 + 0.2 * Math.cos(ang * 2.0));
+        pos.setXYZ(i, vx, vy, vz);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    },
+
+    // Tạo tầng tán lá thông răng cưa tự nhiên (thay cho hình nón trơn nhựa)
+    createIrregularPineConeGeo: function (radius, height, radialSegs) {
+      const segs = radialSegs || 10;
+      const geo = new THREE.ConeGeometry(radius, height, segs, 2);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const r = Math.hypot(vx, vz);
+        if (r > 0.15) {
+          const ang = Math.atan2(vz, vx);
+          const notch = 0.78 + 0.26 * Math.abs(Math.sin(ang * 3.5 + vy * 1.7));
+          vx *= notch;
+          vz *= notch;
+          vy += (Math.sin(ang * 5.0) * 0.16);
+          pos.setXYZ(i, vx, vy, vz);
+        }
+      }
+      geo.computeVertexNormals();
+      return geo;
+    },
+
+    // Tạo tán lá cây lá rộng bất đối xứng nhiều cụm cành
+    createOrganicCanopyGeo: function () {
+      const geo = new THREE.IcosahedronGeometry(2.05, 1);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
+        const lobe = 0.84 + 0.24 * Math.sin(vx * 2.2 + 0.7) * Math.cos(vz * 2.1 - vy * 1.3);
+        vx *= lobe * 1.08;
+        vz *= lobe * 1.04;
+        vy *= (vy > 0 ? 0.78 : 0.62) * lobe;
+        pos.setXYZ(i, vx, vy, vz);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    },
+
+    // G9: Cây cọ sa mạc 3D thật (thân đốt cong + tàu lá uốn cong tự nhiên + lá khô rủ), bụi cỏ khô & đá sa thạch xói mòn
     buildDesertPalmsAndRocks: function () {
       const CONFIG = Game.CONFIG;
       const MapData = Game.MapData;
@@ -473,12 +607,12 @@
       const bushList = [];
       const rockList = [];
 
-      for (let i = 0; i < 620; i++) {
+      for (let i = 0; i < 650; i++) {
         const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 80);
         const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 80);
         const h = MapData.getTerrainHeight(x, z);
         if (h < CONFIG.WATER_LEVEL + 1.0 || h > 13.0) continue;
-        if (MapData.getRoadDistance(x, z) < 8.5 || MapData.isOnBridge(x, z)) continue;
+        if (MapData.getRoadDistance(x, z) < 9.5 || MapData.isOnBridge(x, z)) continue;
 
         const distRiver = Math.abs(z - MapData.getRiverCenterZ(x));
         if (distRiver > 125 && rng() > 0.20) continue;
@@ -486,110 +620,142 @@
         let blocked = false;
         for (let j = 0; j < MapData.OBSTACLES.length; j++) {
           const ob = MapData.OBSTACLES[j];
-          if (Math.abs(x - ob.x) < ob.hw + 5 && Math.abs(z - ob.z) < ob.hd + 5) { blocked = true; break; }
+          if (Math.abs(x - ob.x) < ob.hw + 7.5 && Math.abs(z - ob.z) < ob.hd + 7.5) { blocked = true; break; }
         }
         if (blocked) continue;
 
         const scale = 0.85 + rng() * 0.65;
-        palmList.push({ x: x, y: h - 0.15, z: z, scale: scale, rotY: rng() * Math.PI * 2 });
+        palmList.push({ x: x, y: h - 0.15, z: z, scale: scale, rotY: rng() * Math.PI * 2, lean: 0.06 + rng() * 0.10 });
         if (Math.abs(x) < 680 && Math.abs(z) < 680) {
           MapData.FOREST_POINTS.push({ x: x, z: z });
         }
       }
 
-      // Bụi cỏ khô thấp rải rác trên sa mạc
-      for (let i = 0; i < 420; i++) {
+      // Bụi cỏ khô thấp rải rác trên sa mạc & bờ ốc đảo
+      for (let i = 0; i < 480; i++) {
         const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 90);
         const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 90);
         const h = MapData.getTerrainHeight(x, z);
-        if (h < CONFIG.WATER_LEVEL + 0.8 || h > 14.0) continue;
-        if (MapData.getRoadDistance(x, z) < 7.0 || MapData.isOnBridge(x, z)) continue;
-        bushList.push({ x: x, y: h - 0.1, z: z, scale: 0.7 + rng() * 0.8, rotY: rng() * Math.PI * 2 });
+        if (h < CONFIG.WATER_LEVEL + 0.65 || h > 14.0) continue;
+        if (MapData.getRoadDistance(x, z) < 7.5 || MapData.isOnBridge(x, z)) continue;
+        bushList.push({ x: x, y: h - 0.1, z: z, scale: 0.65 + rng() * 0.85, rotY: rng() * Math.PI * 2, nearWater: Math.abs(z - MapData.getRiverCenterZ(x)) < 36 });
       }
 
-      for (let i = 0; i < 540; i++) {
+      for (let i = 0; i < 560; i++) {
         const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 70);
         const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 70);
         const h = MapData.getTerrainHeight(x, z);
-        if (MapData.getRoadDistance(x, z) < 8.0 || MapData.isOnBridge(x, z)) continue;
-        if (h < CONFIG.WATER_LEVEL + 0.2) continue;
-        rockList.push({ x: x, y: h - 0.3, z: z, sx: 1.4 + rng() * 3.6, sy: 0.9 + rng() * 2.5, sz: 1.4 + rng() * 3.3, rotY: rng() * Math.PI * 2 });
+        if (MapData.getRoadDistance(x, z) < 8.5 || MapData.isOnBridge(x, z)) continue;
+        if (h < CONFIG.WATER_LEVEL + 0.15) continue;
+        rockList.push({ x: x, y: h - 0.35, z: z, sx: 1.3 + rng() * 3.4, sy: 0.75 + rng() * 2.2, sz: 1.3 + rng() * 3.1, rotY: rng() * Math.PI * 2 });
       }
 
       const dummy = new THREE.Object3D();
       const color = new THREE.Color();
 
-      // Cây cọ sa mạc: thân 2 đốt hơi nghiêng + 6 tàu lá cọ xòe hình cánh cung
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x70563c, roughness: 0.95 });
-      const frondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, side: THREE.DoubleSide });
-      const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.36, 6.6, 6), trunkMat, palmList.length);
-      const frondGeo = new THREE.BoxGeometry(0.65, 0.08, 3.8);
-      frondGeo.translate(0, 0, 1.85);
-      const frondMesh = new THREE.InstancedMesh(frondGeo, frondMat, palmList.length * 6);
-      trunkMesh.castShadow = true;
-      frondMesh.castShadow = true;
+      // Cây cọ sa mạc thực tế: thân cây có mấu vỏ + chóp bẹ lá + 9 tàu lá cọ uốn cong (6 lá trên xanh oliu + 3 lá dưới rủ khô)
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x614b36, roughness: 0.96, metalness: 0.01 });
+      const crownMat = new THREE.MeshStandardMaterial({ color: 0x4d3c2b, roughness: 0.95 });
+      const frondMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.01, side: THREE.DoubleSide });
 
-      const palmColors = [0x4c6835, 0x57733c, 0x415c2d, 0x627842];
+      const trunkGeo = new THREE.CylinderGeometry(0.18, 0.38, 6.8, 7, 3);
+      const tPos = trunkGeo.attributes.position;
+      for (let vi = 0; vi < tPos.count; vi++) {
+        const vy = tPos.getY(vi);
+        const normY = (vy + 3.4) / 6.8;
+        // Độ cong tự nhiên của thân cọ + khấc bẹ nhẹ
+        const bend = Math.pow(normY, 1.5) * 0.65;
+        const rib = 1.0 + 0.08 * Math.sin(normY * 22.0);
+        tPos.setX(vi, tPos.getX(vi) * rib + bend);
+        tPos.setZ(vi, tPos.getZ(vi) * rib);
+      }
+      trunkGeo.computeVertexNormals();
+
+      const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, palmList.length);
+      const crownBulbMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.45, 0), crownMat, palmList.length);
+      const frondGeo = this.createCurvedFrondGeometry();
+      const frondMesh = new THREE.InstancedMesh(frondGeo, frondMat, palmList.length * 9);
+      trunkMesh.castShadow = true;
+      trunkMesh.receiveShadow = true;
+      frondMesh.castShadow = true;
+      frondMesh.receiveShadow = true;
+
+      const palmColors = [0x475e31, 0x526b39, 0x3f542b, 0x5c6e3d];
+      const dryColors  = [0x7a6b42, 0x6b5e39];
       let fIdx = 0;
       palmList.forEach((p, idx) => {
-        dummy.position.set(p.x, p.y + 3.2 * p.scale, p.z);
-        dummy.rotation.set(0.08, p.rotY, 0.06);
+        dummy.position.set(p.x, p.y + 3.3 * p.scale, p.z);
+        dummy.rotation.set(0, p.rotY, p.lean * 0.4);
         dummy.scale.setScalar(p.scale);
         dummy.updateMatrix();
         trunkMesh.setMatrixAt(idx, dummy.matrix);
 
-        const topX = p.x + Math.sin(0.06) * 3.0 * p.scale;
-        const topY = p.y + 6.4 * p.scale;
-        const topZ = p.z + Math.sin(0.08) * 3.0 * p.scale;
+        // Tính đỉnh thân cong sau khi xoay p.rotY
+        const localTopX = 0.65 * p.scale + Math.sin(-p.lean * 0.4) * 3.3 * p.scale;
+        const topX = p.x + Math.cos(p.rotY) * localTopX;
+        const topZ = p.z - Math.sin(p.rotY) * localTopX;
+        const topY = p.y + 6.55 * p.scale;
 
-        for (let k = 0; k < 6; k++) {
-          const a = p.rotY + (k / 6) * Math.PI * 2;
-          dummy.position.set(topX, topY, topZ);
-          dummy.rotation.set(0.32 + (k % 2) * 0.14, a, 0);
-          dummy.scale.set(p.scale, p.scale, p.scale * (0.9 + (k % 2) * 0.18));
+        dummy.position.set(topX, topY - 0.15 * p.scale, topZ);
+        dummy.rotation.set(0, p.rotY, 0);
+        dummy.scale.set(p.scale, p.scale * 1.1, p.scale);
+        dummy.updateMatrix();
+        crownBulbMesh.setMatrixAt(idx, dummy.matrix);
+
+        // 6 tàu lá xanh tầng trên + 3 tàu lá rủ tầng dưới
+        for (let k = 0; k < 9; k++) {
+          const isLower = k >= 6;
+          const a = p.rotY + (isLower ? ((k - 6) / 3) * Math.PI * 2 + 0.52 : (k / 6) * Math.PI * 2);
+          dummy.position.set(topX, topY - (isLower ? 0.25 : 0.0) * p.scale, topZ);
+          dummy.rotation.set(isLower ? 0.42 : (-0.18 + (k % 2) * 0.16), a, 0);
+          const fScale = p.scale * (isLower ? 0.88 : (0.94 + (k % 2) * 0.16));
+          dummy.scale.set(fScale, fScale, fScale);
           dummy.updateMatrix();
           frondMesh.setMatrixAt(fIdx, dummy.matrix);
-          color.setHex(palmColors[(idx + k) % palmColors.length]);
+          color.setHex(isLower ? dryColors[(idx + k) % dryColors.length] : palmColors[(idx + k) % palmColors.length]);
           frondMesh.setColorAt(fIdx, color);
           fIdx++;
         }
       });
       if (frondMesh.instanceColor) frondMesh.instanceColor.needsUpdate = true;
-      scene.add(trunkMesh, frondMesh);
+      scene.add(trunkMesh, crownBulbMesh, frondMesh);
 
-      // Bụi cây khô sa mạc
-      const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, flatShading: true });
-      const bushMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.95, 0), bushMat, bushList.length);
+      // Bụi cỏ khô & lau sậy bờ ốc đảo
+      const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+      const bushMesh = new THREE.InstancedMesh(this.createOrganicCanopyGeo(), bushMat, bushList.length);
       bushMesh.castShadow = true;
-      const bushPalette = [0x6e6840, 0x7d7247, 0x5c5c39, 0x87774c];
+      bushMesh.receiveShadow = true;
+      const desertBushPalette = [0x6e6840, 0x7b7047, 0x5c5b38, 0x82744a];
+      const oasisReedPalette  = [0x465d30, 0x526b36, 0x5f733e];
       bushList.forEach((b, idx) => {
-        dummy.position.set(b.x, b.y + 0.35 * b.scale, b.z);
+        dummy.position.set(b.x, b.y + 0.28 * b.scale, b.z);
         dummy.rotation.set(0, b.rotY, 0);
-        dummy.scale.set(b.scale * 1.2, b.scale * 0.65, b.scale * 1.1);
+        dummy.scale.set(b.scale * 0.56, b.scale * 0.34, b.scale * 0.52);
         dummy.updateMatrix();
         bushMesh.setMatrixAt(idx, dummy.matrix);
-        color.setHex(bushPalette[idx % bushPalette.length]);
+        const pal = b.nearWater ? oasisReedPalette : desertBushPalette;
+        color.setHex(pal[idx % pal.length]);
         bushMesh.setColorAt(idx, color);
       });
       if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true;
       scene.add(bushMesh);
 
-      // Đá sa thạch màu vàng nâu/đất nung
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, flatShading: true });
-      const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.3, 0), rockMat, rockList.length);
+      // Đá sa thạch xói mòn nhiều tầng tự nhiên
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.02, flatShading: true });
+      const rockMesh = new THREE.InstancedMesh(this.createLayeredRockGeometry(), rockMat, rockList.length);
       rockMesh.castShadow = true;
       rockMesh.receiveShadow = true;
-      const desertRockPalette = [0x9c7c56, 0x876a48, 0xa88862, 0x73593c];
+      const desertRockPalette = [0x8f714e, 0x7b5f40, 0x9b7c58, 0x695035];
       rockList.forEach((r, idx) => {
-        dummy.position.set(r.x, r.y + r.sy * 0.4, r.z);
-        dummy.rotation.set(rng() * 0.4, r.rotY, rng() * 0.4);
-        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.position.set(r.x, r.y + r.sy * 0.36, r.z);
+        dummy.rotation.set(rng() * 0.25, r.rotY, rng() * 0.25);
+        dummy.scale.set(r.sx, r.sy * 0.85, r.sz);
         dummy.updateMatrix();
         rockMesh.setMatrixAt(idx, dummy.matrix);
         color.setHex(desertRockPalette[idx % desertRockPalette.length]);
         rockMesh.setColorAt(idx, color);
       });
-      rockMesh.instanceColor.needsUpdate = true;
+      if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
       scene.add(rockMesh);
     },
 
@@ -636,22 +802,22 @@
         concreteWall: new THREE.MeshStandardMaterial({ color: 0x62625a, bumpMap: brickBump, bumpScale: 0.14, roughness: 0.93, metalness: 0.02 }),
         plasterWarm:  new THREE.MeshStandardMaterial({ color: 0x73695a, bumpMap: plasterBump, bumpScale: 0.16, roughness: 0.94, metalness: 0.01 }),
         plasterCool:  new THREE.MeshStandardMaterial({ color: 0x5f6460, bumpMap: plasterBump, bumpScale: 0.16, roughness: 0.94, metalness: 0.01 }),
-        sandWall0:    new THREE.MeshStandardMaterial({ color: 0xcfb284, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.95, metalness: 0.02 }),
-        sandWall1:    new THREE.MeshStandardMaterial({ color: 0xc29e70, bumpMap: brickBump, bumpScale: 0.20, roughness: 0.95, metalness: 0.02 }),
-        sandWall2:    new THREE.MeshStandardMaterial({ color: 0xb38d5e, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.95, metalness: 0.02 }),
-        sandTrim:     new THREE.MeshStandardMaterial({ color: 0x94764f, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.95, metalness: 0.02 }),
-        sandbag:      new THREE.MeshStandardMaterial({ color: 0x9c8964, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.96, metalness: 0.01 }),
-        canopyFabric:  new THREE.MeshStandardMaterial({ color: 0xb8562e, roughness: 0.90, metalness: 0.01, side: THREE.DoubleSide }),
-        canopyBlue:    new THREE.MeshStandardMaterial({ color: 0x2e6487, roughness: 0.90, metalness: 0.01, side: THREE.DoubleSide }),
-        canopyOchre:   new THREE.MeshStandardMaterial({ color: 0xc99c3c, roughness: 0.91, metalness: 0.01, side: THREE.DoubleSide }),
-        canopyCrimson: new THREE.MeshStandardMaterial({ color: 0x91352d, roughness: 0.91, metalness: 0.01, side: THREE.DoubleSide }),
-        canopyOlive:   new THREE.MeshStandardMaterial({ color: 0x647044, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }),
-        snowCap:       new THREE.MeshStandardMaterial({ color: 0xe6edf4, bumpMap: plasterBump, bumpScale: 0.14, roughness: 0.88, metalness: 0.03 }),
-        winterTimber:  new THREE.MeshStandardMaterial({ color: 0x4b3b2d, bumpMap: brickBump, bumpScale: 0.16, roughness: 0.94, metalness: 0.02 }),
-        winterConcrete:new THREE.MeshStandardMaterial({ color: 0x6b747d, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.94, metalness: 0.03 }),
-        trenchEarth:   new THREE.MeshStandardMaterial({ color: 0x473f38, bumpMap: plasterBump, bumpScale: 0.24, roughness: 0.97, metalness: 0.02 }),
-        trenchTimber:  new THREE.MeshStandardMaterial({ color: 0x5c4835, roughness: 0.95, metalness: 0.01 }),
-        warmWindow:    new THREE.MeshStandardMaterial({ color: 0xebc26b, emissive: 0x7a5116, roughness: 0.25, metalness: 0.15 }),
+        sandWall0:    new THREE.MeshStandardMaterial({ color: 0xbfa174, bumpMap: plasterBump, bumpScale: 0.24, roughness: 0.96, metalness: 0.02 }),
+        sandWall1:    new THREE.MeshStandardMaterial({ color: 0xb08d60, bumpMap: brickBump, bumpScale: 0.22, roughness: 0.96, metalness: 0.02 }),
+        sandWall2:    new THREE.MeshStandardMaterial({ color: 0xa17d52, bumpMap: plasterBump, bumpScale: 0.24, roughness: 0.96, metalness: 0.02 }),
+        sandTrim:     new THREE.MeshStandardMaterial({ color: 0x876a47, bumpMap: plasterBump, bumpScale: 0.20, roughness: 0.96, metalness: 0.02 }),
+        sandbag:      new THREE.MeshStandardMaterial({ color: 0x8f7d5b, bumpMap: plasterBump, bumpScale: 0.24, roughness: 0.97, metalness: 0.01 }),
+        canopyFabric:  new THREE.MeshStandardMaterial({ color: 0x965436, roughness: 0.93, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyBlue:    new THREE.MeshStandardMaterial({ color: 0x3b5a6e, roughness: 0.93, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyOchre:   new THREE.MeshStandardMaterial({ color: 0xa68548, roughness: 0.93, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyCrimson: new THREE.MeshStandardMaterial({ color: 0x7a3c32, roughness: 0.93, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyOlive:   new THREE.MeshStandardMaterial({ color: 0x5d6647, roughness: 0.94, metalness: 0.01, side: THREE.DoubleSide }),
+        snowCap:       new THREE.MeshStandardMaterial({ color: 0xdbe4ec, bumpMap: plasterBump, bumpScale: 0.14, roughness: 0.89, metalness: 0.02 }),
+        winterTimber:  new THREE.MeshStandardMaterial({ color: 0x453629, bumpMap: brickBump, bumpScale: 0.18, roughness: 0.95, metalness: 0.02 }),
+        winterConcrete:new THREE.MeshStandardMaterial({ color: 0x626b73, bumpMap: plasterBump, bumpScale: 0.20, roughness: 0.95, metalness: 0.03 }),
+        trenchEarth:   new THREE.MeshStandardMaterial({ color: 0x423a33, bumpMap: plasterBump, bumpScale: 0.24, roughness: 0.97, metalness: 0.02 }),
+        trenchTimber:  new THREE.MeshStandardMaterial({ color: 0x544230, roughness: 0.95, metalness: 0.01 }),
+        warmWindow:    new THREE.MeshStandardMaterial({ color: 0xd9af5b, emissive: 0x5c3b10, roughness: 0.35, metalness: 0.10 }),
         barbedSteel:   new THREE.MeshStandardMaterial({ color: 0x353b40, roughness: 0.62, metalness: 0.62 }),
         asphalt:      new THREE.MeshStandardMaterial({ color: 0x2f3131, bumpMap: plasterBump, bumpScale: 0.12, roughness: 0.96, metalness: 0.03 }),
         yardPaving:   new THREE.MeshStandardMaterial({ color: 0x525048, bumpMap: brickBump, bumpScale: 0.14, roughness: 0.95, metalness: 0.02 }),
@@ -810,58 +976,126 @@
     buildSingleBridge: function (b) {
       const scene = Game.Engine.scene;
       const M = this.materials;
+      const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
 
       const group = new THREE.Group();
       group.position.set(b.x, 0, b.z);
 
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(b.width, 0.75, b.length), M.asphalt);
+      const deckMat = isFrozen ? M.winterConcrete : M.asphalt;
+      const curbMat = isDesert ? M.sandTrim : (isFrozen ? M.winterConcrete : M.concreteWall);
+      const trussMat = isDesert ? M.metalRust : (isFrozen ? M.barbedSteel : M.metalDark);
+      const abutmentMat = isDesert ? M.sandTrim : M.concreteBase;
+
+      // Mặt cầu đường xe chạy chịu lực
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(b.width, 0.78, b.length), deckMat);
       deck.position.y = b.deckY;
       deck.castShadow = true;
       deck.receiveShadow = true;
       group.add(deck);
 
+      // Bản dầm thép đỡ gầm cầu
+      const girder = new THREE.Mesh(new THREE.BoxGeometry(b.width - 1.6, 0.75, b.length - 2.0), trussMat);
+      girder.position.y = b.deckY - 0.65;
+      girder.castShadow = true;
+      group.add(girder);
+
+      // Bó vỉa bê tông, giàn khung thép cầu quân sự Bailey/Warren & lan can hai bên
+      const trussH = 2.45;
       [-1, 1].forEach(side => {
-        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.05, b.length), M.concreteWall);
-        curb.position.set(side * (b.width / 2 - 0.5), b.deckY + 0.25, 0);
+        const edgeX = side * (b.width / 2 - 0.5);
+        const railX = side * (b.width / 2 - 0.25);
+
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.08, b.length), curbMat);
+        curb.position.set(edgeX, b.deckY + 0.28, 0);
         curb.castShadow = true;
         curb.receiveShadow = true;
         group.add(curb);
 
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, b.length), M.metalDark);
-        rail.position.set(side * (b.width / 2 - 0.2), b.deckY + 1.3, 0);
-        rail.castShadow = true;
-        group.add(rail);
+        // Thanh dầm trên & giữa của giàn thép hai bên thành cầu (tạo silhouette cầu quân sự rất sắc nét)
+        const topChord = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.30, b.length - 4.0), trussMat);
+        topChord.position.set(railX, b.deckY + trussH, 0);
+        topChord.castShadow = true;
+        group.add(topChord);
 
-        for (let z = -b.length / 2 + 2; z <= b.length / 2 - 2; z += 5.5) {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.98, 0.26), M.metalDark);
-          post.position.set(side * (b.width / 2 - 0.2), b.deckY + 0.88, z);
+        const midRail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, b.length - 1.0), M.metalDark);
+        midRail.position.set(railX, b.deckY + 1.32, 0);
+        group.add(midRail);
+
+        // Các trụ đứng + thanh chéo chữ X / Warren dọc thân cầu
+        const stepZ = 7.2;
+        for (let z = -b.length / 2 + 2.5; z <= b.length / 2 - 2.5; z += stepZ) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.30, trussH - 0.1, 0.30), trussMat);
+          post.position.set(railX, b.deckY + trussH * 0.5 + 0.15, z);
           post.castShadow = true;
           group.add(post);
+
+          if (z + stepZ <= b.length / 2 - 2.0) {
+            const diagLen = Math.hypot(stepZ, trussH - 0.5);
+            const diag = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, diagLen), trussMat);
+            diag.position.set(railX, b.deckY + trussH * 0.52 + 0.15, z + stepZ * 0.5);
+            diag.rotation.x = Math.atan2(trussH - 0.5, stepZ) * ((Math.round(z) % 2 === 0) ? 1 : -1);
+            diag.castShadow = true;
+            group.add(diag);
+          }
+        }
+
+        // Tuyết đọng dọc mép lan can trên bản đồ Tuyết / Bụi bao cát ở hai đầu cầu
+        if (isFrozen) {
+          const snowCurb = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, b.length - 2.0), M.snowCap);
+          snowCurb.position.set(edgeX, b.deckY + 0.88, 0);
+          snowCurb.receiveShadow = true;
+          group.add(snowCurb);
         }
       });
 
-      for (let z = -b.length / 2 + 3.5; z <= b.length / 2 - 3.5; z += 6) {
-        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.05, 2.6), M.stripePaint);
-        dash.position.set(0, b.deckY + 0.4, z);
+      // Vạch kẻ đường mờ chiến thuật trên mặt cầu
+      for (let z = -b.length / 2 + 4.0; z <= b.length / 2 - 4.0; z += 6.2) {
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 2.5), M.stripePaint);
+        dash.position.set(0, b.deckY + 0.41, z);
         group.add(dash);
       }
 
-      [-13, -4.5, 4.5, 13].forEach(zPos => {
-        [-3.8, 3.8].forEach(xPos => {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 8.2, 10), M.concreteBase);
-          pillar.position.set(xPos, b.deckY - 4.1, zPos);
+      // Trụ cầu bê tông nặng cắm xuống đáy sông (kèm mũi rẽ nước trên map Tuyết)
+      [-14, -4.8, 4.8, 14].forEach(zPos => {
+        [-4.2, 4.2].forEach(xPos => {
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.45, 8.4, 8), abutmentMat);
+          pillar.position.set(xPos, b.deckY - 4.2, zPos);
           pillar.castShadow = true;
           pillar.receiveShadow = true;
           group.add(pillar);
         });
       });
 
+      // Mố cầu bê tông, tường cánh xòe hai bên & chốt bao cát đầu cầu
       [-1, 1].forEach(end => {
-        const ramp = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.4, 0.65, 6.5), M.concreteBase);
-        ramp.position.set(0, b.deckY - 0.48, end * (b.length / 2 + 2.6));
-        ramp.rotation.x = end * 0.14;
+        const endZ = end * (b.length / 2);
+        const abutment = new THREE.Mesh(new THREE.BoxGeometry(b.width + 2.4, 4.2, 4.2), abutmentMat);
+        abutment.position.set(0, b.deckY - 1.9, endZ + end * 1.4);
+        abutment.castShadow = true;
+        abutment.receiveShadow = true;
+        group.add(abutment);
+
+        const ramp = new THREE.Mesh(new THREE.BoxGeometry(b.width - 0.6, 0.55, 5.4), deckMat);
+        ramp.position.set(0, b.deckY - 0.20, endZ + end * 2.5);
+        ramp.rotation.x = end * 0.07;
         ramp.receiveShadow = true;
         group.add(ramp);
+
+        [-1, 1].forEach(side => {
+          const wingWall = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 5.8), abutmentMat);
+          wingWall.position.set(side * (b.width * 0.5 + 1.2), b.deckY - 0.4, endZ + end * 3.0);
+          wingWall.rotation.y = side * end * -0.28;
+          wingWall.castShadow = true;
+          wingWall.receiveShadow = true;
+          group.add(wingWall);
+
+          const sbCorner = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.95, 1.1), M.sandbag);
+          sbCorner.position.set(side * (b.width * 0.5 - 1.4), b.deckY + 0.72, endZ + end * 1.6);
+          sbCorner.castShadow = true;
+          group.add(sbCorner);
+        });
       });
 
       scene.add(group);
@@ -1226,11 +1460,16 @@
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Công trình đổ nát" });
     },
 
-    // 2. Xác xe bị hư hỏng 3D (cháy xém, tháp pháo lệch, vệt cháy đất)
-    createWreckedVehicle: function (x, z, rotY) {
+    // 2. Xác xe bị hư hỏng 3D (cháy xém, tháp pháo lệch, vệt cháy đất + đăng ký vị trí khói đúng bản đồ)
+    createWreckedVehicle: function (x, z, rotY, hasFire, smokeScale) {
       const MapData = Game.MapData;
       const h = MapData.getTerrainHeight(x, z);
-      if (h < Game.CONFIG.WATER_LEVEL + 1.2 || MapData.isOnBridge(x, z)) return;
+      if (h < Game.CONFIG.WATER_LEVEL + 1.2 || MapData.isOnBridge(x, z)) return false;
+      if (MapData.getRoadDistance(x, z) < 5.5) return false;
+      for (let i = 0; i < MapData.OBSTACLES.length; i++) {
+        const ob = MapData.OBSTACLES[i];
+        if (Math.abs(x - ob.x) < ob.hw + 3.5 && Math.abs(z - ob.z) < ob.hd + 3.5) return false;
+      }
 
       const M = this.materials;
       const scene = Game.Engine.scene;
@@ -1268,6 +1507,10 @@
 
       scene.add(g);
       MapData.OBSTACLES.push({ x: x, z: z, hw: 2.6, hd: 3.0, label: "Xác xe hư hỏng" });
+      if (hasFire !== undefined && MapData.BATTLE_SMOKE_SITES) {
+        MapData.BATTLE_SMOKE_SITES.push({ x: x, z: z, scale: smokeScale || 1.05, hasFire: !!hasFire });
+      }
+      return true;
     },
 
     // 3. Đoạn đường xuống cấp (hố đạn 3D, mảnh bê tông vỡ & rào chắn hư hỏng)
@@ -1308,14 +1551,30 @@
       scene.add(g);
     },
 
+    buildDesertBattlefieldRuins: function () {
+      // Xác xe cháy chiến trường sa mạc (kiểm tra vị trí khô ráo ngoài sông & ngoài nhà)
+      this.createWreckedVehicle(-62, 138, 0.65, true, 1.1);
+      this.createWreckedVehicle(165, -18, -0.85, true, 1.05);
+      this.createWreckedVehicle(-195, -62, 1.2, true, 1.15);
+      this.createWreckedVehicle(28, -165, 2.4, true, 1.0);
+      this.createWreckedVehicle(218, 56, 1.8, false, 1.05);
+      this.createWreckedVehicle(-22, 68, -0.4, false, 0.95);
+
+      // Hố đạn pháo rải rác dọc các tuyến tiến công sa mạc
+      this.createRoadDamage(-58, 128);
+      this.createRoadDamage(88, 72);
+      this.createRoadDamage(-148, -98);
+      this.createRoadDamage(46, -135);
+    },
+
     buildBattlefieldRuinsAndWrecks: function () {
-      // Đặt xác xe gần các điểm cháy & tuyến giao tranh (rải rác, không che khuất tầm nhìn)
-      this.createWreckedVehicle(-78, 88, 0.65);
-      this.createWreckedVehicle(112, -62, -0.85);
-      this.createWreckedVehicle(-195, -72, 1.2);
-      this.createWreckedVehicle(25, -165, 2.4);
-      this.createWreckedVehicle(-12, 68, -0.4);
-      this.createWreckedVehicle(95, 118, 1.8);
+      // Đặt xác xe gần các điểm cháy & tuyến giao tranh thực tế của Thung Lũng Sông Xanh
+      this.createWreckedVehicle(-78, 88, 0.65, true, 1.15);
+      this.createWreckedVehicle(112, -62, -0.85, true, 1.05);
+      this.createWreckedVehicle(-195, -72, 1.2, true, 1.20);
+      this.createWreckedVehicle(25, -165, 2.4, true, 1.0);
+      this.createWreckedVehicle(-12, 68, -0.4, false, 1.0);
+      this.createWreckedVehicle(95, 118, 1.8, false, 1.05);
 
       // Đặt các ngôi nhà bị sập một phần gần rìa thị trấn & khu kho
       this.createRuinedBuilding(-82, 152, 0.45);
@@ -1365,21 +1624,27 @@
       this.createHouse(-182, 96, 0.55, 0.95, 1);
       this.createTownhouse(-116, 118, -0.2);
 
-      // 6. Các trạm kiểm soát giao thông & công sự bao cát gần 2 đầu cầu chiến lược
-      this.createCheckpoint(92, 62, 0.0);
-      this.createCheckpoint(52, -72, 3.14);
-      this.createCheckpoint(-118, 66, 0.0);
-      this.createCheckpoint(-158, -74, 3.14);
-      this.createSandbagBunker(162, 42, -0.3);
-      this.createSandbagBunker(198, -68, 2.9);
-      this.createSandbagBunker(-242, 45, 0.25);
-      this.createSandbagBunker(-278, -66, -2.9);
+      // 6. Các trạm kiểm soát giao thông & công sự bao cát canh gác chính xác 2 cây cầu Đông & Tây
+      const b0 = Game.MapData.BRIDGES[0];
+      const b1 = Game.MapData.BRIDGES[1];
+      if (b0) {
+        this.createCheckpoint(b0.x + 24, b0.z + 44, 0.0);
+        this.createCheckpoint(b0.x - 24, b0.z - 44, 3.14);
+        this.createSandbagBunker(b0.x - 19, b0.z + 39, 0.25);
+        this.createSandbagBunker(b0.x + 19, b0.z - 39, -2.9);
+      }
+      if (b1) {
+        this.createCheckpoint(b1.x - 24, b1.z + 44, 0.0);
+        this.createCheckpoint(b1.x + 24, b1.z - 44, 3.14);
+        this.createSandbagBunker(b1.x + 19, b1.z + 39, -0.25);
+        this.createSandbagBunker(b1.x - 19, b1.z - 39, 2.9);
+      }
     },
 
     // ==================== G14: CÔNG TRÌNH, CHIẾN HÀO & RỪNG THÔNG TUYẾT CHO BẢN ĐỒ MẶT TRẬN TUYẾT ====================
 
-    // Đoạn chiến hào mùa đông 3D: vách gỗ gia cố, bờ đất tuyết chắn đạn, bao cát, sàn gỗ & cọc chống tăng "nhím Séc"
-    createTrenchSegment: function (x, z, rotY, length) {
+    // Đoạn chiến hào mùa đông 3D tối ưu cho Android: gộp các thanh gỗ, bờ tuyết & bao cát để giảm mạnh draw calls
+    createTrenchSegment: function (x, z, rotY, length, hedgehogsOut) {
       const MapData = Game.MapData;
       const len = length || 20;
       const h = MapData.getTerrainHeight(x, z);
@@ -1393,21 +1658,15 @@
       g.position.set(x, h, z);
       g.rotation.y = rotY;
 
-      // Rãnh bùn đất tối giữa lòng chiến hào + ván gỗ lót chân (duckboards)
+      // Rãnh bùn đất tối + dải ván gỗ lót chân liên tục
       const floor = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 2.5), M.trenchEarth);
       floor.position.set(0, 0.08, 0);
       floor.receiveShadow = true;
-      g.add(floor);
+      const duckStrip = new THREE.Mesh(new THREE.BoxGeometry(len - 1.2, 0.08, 1.25), M.trenchTimber);
+      duckStrip.position.set(0, 0.22, 0);
+      g.add(floor, duckStrip);
 
-      const plankCount = Math.floor(len / 2.2);
-      for (let i = 0; i < plankCount; i++) {
-        const px = -len / 2 + 1.1 + i * 2.2;
-        const duck = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 1.35), M.trenchTimber);
-        duck.position.set(px, 0.22, 0);
-        g.add(duck);
-      }
-
-      // 2 bờ đất đắp hai bên chiến hào có vách gỗ chèn bên trong & tuyết đọng bên ngoài
+      // 2 bờ đất đắp hai bên chiến hào có vách gỗ & tuyết đọng bên trên
       [-1.75, 1.75].forEach((bz, sideIdx) => {
         const berm = new THREE.Mesh(new THREE.BoxGeometry(len + 1.0, 1.15, 1.45), M.trenchEarth);
         berm.position.set(0, 0.56, bz);
@@ -1415,32 +1674,25 @@
         const snowTop = new THREE.Mesh(new THREE.BoxGeometry(len + 0.6, 0.24, 1.25), M.snowCap);
         snowTop.position.set(0, 1.20, bz + (sideIdx === 0 ? -0.08 : 0.08));
         snowTop.receiveShadow = true;
-        const revet = new THREE.Mesh(new THREE.BoxGeometry(len, 1.05, 0.16), M.trenchTimber);
-        revet.position.set(0, 0.54, bz > 0 ? 1.06 : -1.06);
-        g.add(berm, snowTop, revet);
+        g.add(berm, snowTop);
       });
 
-      // Các ụ bao cát hỏa điểm dọc mép trước chiến hào
-      for (let sx = -len * 0.36; sx <= len * 0.36; sx += 5.4) {
-        const sb = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.72, 0.85), M.sandbag);
-        sb.position.set(sx, 1.38, 1.55);
-        sb.castShadow = true;
-        g.add(sb);
-      }
+      // Dải bao cát phòng thủ liên tục mép trước chiến hào
+      const sb = new THREE.Mesh(new THREE.BoxGeometry(len * 0.82, 0.62, 0.85), M.sandbag);
+      sb.position.set(0, 1.36, 1.55);
+      sb.castShadow = true;
+      g.add(sb);
 
-      // Hàng chướng ngại vật chống tăng chữ X ("Nhím Séc") phía trước chiến hào
-      for (let hx = -len * 0.38; hx <= len * 0.38; hx += 6.2) {
-        const hh = new THREE.Group();
-        hh.position.set(hx, 0.68, 4.1);
-        const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 0.18), M.barbedSteel);
-        b1.rotation.set(0.62, 0, 0.62);
-        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 0.18), M.barbedSteel);
-        b2.rotation.set(-0.62, 0, 0.62);
-        const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 0.18), M.barbedSteel);
-        b3.rotation.set(0, 0.62, -0.62);
-        hh.add(b1, b2, b3);
-        hh.traverse(c => { if (c.isMesh) c.castShadow = true; });
-        g.add(hh);
+      // Ghi nhận vị trí nhím Séc chống tăng để vẽ gộp bằng InstancedMesh (1 draw call cho toàn bản đồ!)
+      if (hedgehogsOut) {
+        const cosR = Math.cos(rotY);
+        const sinR = Math.sin(rotY);
+        for (let hx = -len * 0.36; hx <= len * 0.36; hx += 6.4) {
+          const wx = x + hx * cosR + 4.1 * sinR;
+          const wz = z - hx * sinR + 4.1 * cosR;
+          const wy = MapData.getTerrainHeight(wx, wz);
+          hedgehogsOut.push({ x: wx, y: wy + 0.68, z: wz, rotY: rotY });
+        }
       }
 
       this.addGroundContactAO(g, len + 3.0, 7.6);
@@ -1599,19 +1851,37 @@
       const bridges = MapData.BRIDGES;
 
       // 1. Hệ thống chiến hào phòng thủ zigzag & lô cốt dọc 2 bờ sông băng (né sạch mặt cầu và trục đường!)
+      const hedgehogPts = [];
       const trenchXSlots = [-455, -270, -75, 105, 305, 480];
       trenchXSlots.forEach((tx, idx) => {
         const rz = MapData.getRiverCenterZ(tx);
         const angleSlope = -0.32 + ((idx % 2 === 0) ? 0.14 : -0.14);
         // Tuyến chiến hào bờ Nam (phe ta) & bờ Bắc (phe địch)
-        this.createTrenchSegment(tx, rz + 62, angleSlope, 22);
-        this.createTrenchSegment(tx, rz - 62, angleSlope + Math.PI, 22);
+        this.createTrenchSegment(tx, rz + 62, angleSlope, 22, hedgehogPts);
+        this.createTrenchSegment(tx, rz - 62, angleSlope + Math.PI, 22, hedgehogPts);
         // Tuyến chiến hào dự bị sâu hơn gần đường tiếp vận
         if (idx % 2 === 1) {
-          this.createTrenchSegment(tx + 26, rz + 120, angleSlope - 0.12, 18);
-          this.createTrenchSegment(tx - 26, rz - 120, angleSlope + Math.PI + 0.12, 18);
+          this.createTrenchSegment(tx + 26, rz + 120, angleSlope - 0.12, 18, hedgehogPts);
+          this.createTrenchSegment(tx - 26, rz - 120, angleSlope + Math.PI + 0.12, 18, hedgehogPts);
         }
       });
+
+      // Vẽ toàn bộ nhím Séc chống tăng bằng InstancedMesh (3 draw calls thay vì hàng trăm draw calls!)
+      if (hedgehogPts.length > 0) {
+        const barGeo = new THREE.BoxGeometry(0.18, 1.85, 0.18);
+        const hMesh1 = new THREE.InstancedMesh(barGeo, this.materials.barbedSteel, hedgehogPts.length);
+        const hMesh2 = new THREE.InstancedMesh(barGeo, this.materials.barbedSteel, hedgehogPts.length);
+        const hMesh3 = new THREE.InstancedMesh(barGeo, this.materials.barbedSteel, hedgehogPts.length);
+        hMesh1.castShadow = hMesh2.castShadow = hMesh3.castShadow = true;
+        const dummyH = new THREE.Object3D();
+        hedgehogPts.forEach((hp, hi) => {
+          dummyH.position.set(hp.x, hp.y, hp.z);
+          dummyH.rotation.set(0.62, hp.rotY, 0.62); dummyH.updateMatrix(); hMesh1.setMatrixAt(hi, dummyH.matrix);
+          dummyH.rotation.set(-0.62, hp.rotY, 0.62); dummyH.updateMatrix(); hMesh2.setMatrixAt(hi, dummyH.matrix);
+          dummyH.rotation.set(0, hp.rotY + 0.62, -0.62); dummyH.updateMatrix(); hMesh3.setMatrixAt(hi, dummyH.matrix);
+        });
+        Game.Engine.scene.add(hMesh1, hMesh2, hMesh3);
+      }
 
       // 2. Lô cốt bê tông tuyết canh giữ cả 3 cây cầu chiến lược (Tây, Trung Tâm, Đông)
       bridges.forEach(b => {
@@ -1645,14 +1915,16 @@
       this.createWinterCabin(325, -135, 0.5, 1);
       this.createWinterCabin(445, -185, 2.9, 0);
 
-      // Các xác xe tăng cháy xém rải rác tại vùng giao tranh trung tâm (tăng không khí mặt trận)
-      this.createWreckedVehicle(-42, 92, 0.72);
-      this.createWreckedVehicle(68, -64, -1.1);
-      this.createWreckedVehicle(-312, -88, 1.4);
-      this.createWreckedVehicle(336, 185, -0.65);
+      // Các xác xe tăng cháy xém rải rác tại vùng giao tranh trung tâm (tăng không khí mặt trận & đồng bộ khói lửa)
+      this.createWreckedVehicle(-42, 92, 0.72, true, 1.1);
+      this.createWreckedVehicle(68, -64, -1.1, true, 1.05);
+      this.createWreckedVehicle(-312, -88, 1.4, true, 1.15);
+      this.createWreckedVehicle(336, 185, -0.65, false, 1.0);
+      this.createRoadDamage(44, 62);
+      this.createRoadDamage(-18, -42);
     },
 
-    // Rừng thông Bắc Âu phủ tuyết trắng + tảng đá băng phiến (InstancedMesh, siêu nhẹ FPS)
+    // Rừng thông Bắc Âu phủ tuyết trắng tự nhiên (3 tầng tán răng cưa bất đối xứng + tảng đá băng phiến phân tầng)
     buildFrozenForestAndRocks: function () {
       const CONFIG = Game.CONFIG;
       const MapData = Game.MapData;
@@ -1669,7 +1941,7 @@
         const h = MapData.getTerrainHeight(x, z);
 
         if (h < CONFIG.WATER_LEVEL + 1.2 || h > 20.0) continue;
-        if (MapData.getRoadDistance(x, z) < 9.0 || MapData.isOnBridge(x, z)) continue;
+        if (MapData.getRoadDistance(x, z) < 9.5 || MapData.isOnBridge(x, z)) continue;
         if (Math.abs(z - MapData.getRiverCenterZ(x)) < MapData.getRiverHalfWidth(x) + 12) continue;
 
         const pd = MapData.ZONES.playerDeploy;
@@ -1680,7 +1952,7 @@
         let blocked = false;
         for (let j = 0; j < MapData.OBSTACLES.length; j++) {
           const ob = MapData.OBSTACLES[j];
-          if (Math.abs(x - ob.x) < ob.hw + 6.0 && Math.abs(z - ob.z) < ob.hd + 6.0) { blocked = true; break; }
+          if (Math.abs(x - ob.x) < ob.hw + 7.0 && Math.abs(z - ob.z) < ob.hd + 7.0) { blocked = true; break; }
         }
         if (blocked) continue;
         if (MapData.getTerrainSlope(x, z) > 0.48) continue;
@@ -1694,62 +1966,74 @@
         }
       }
 
-      for (let i = 0; i < 600; i++) {
+      for (let i = 0; i < 620; i++) {
         const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
         const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
         const h = MapData.getTerrainHeight(x, z);
-        if (MapData.getRoadDistance(x, z) < 8.0 || MapData.isOnBridge(x, z)) continue;
-        if (h < CONFIG.WATER_LEVEL + 0.2) continue;
+        if (MapData.getRoadDistance(x, z) < 8.5 || MapData.isOnBridge(x, z)) continue;
+        if (h < CONFIG.WATER_LEVEL + 0.15) continue;
         const slope = MapData.getTerrainSlope(x, z);
-        if (slope < 0.18 && h < 8.5 && rng() > 0.25) continue;
-        rockList.push({ x: x, y: h - 0.3, z: z, sx: 1.3 + rng() * 3.4, sy: 0.9 + rng() * 2.5, sz: 1.3 + rng() * 3.2, rotY: rng() * Math.PI * 2 });
+        if (slope < 0.16 && h < 8.5 && rng() > 0.25) continue;
+        rockList.push({ x: x, y: h - 0.35, z: z, sx: 1.3 + rng() * 3.2, sy: 0.8 + rng() * 2.3, sz: 1.3 + rng() * 3.0, rotY: rng() * Math.PI * 2 });
       }
 
       const dummy = new THREE.Object3D();
       const color = new THREE.Color();
 
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x362b22, roughness: 0.96 });
-      const spruceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93 });
-      const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xe8eff5, roughness: 0.88 });
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x33271e, roughness: 0.97 });
+      const spruceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: false });
+      const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xdbe5ee, roughness: 0.89, flatShading: false });
 
-      const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.20, 0.36, 2.7, 6), trunkMat, pineList.length);
-      const tier1Mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(2.15, 4.2, 7), spruceMat, pineList.length);
-      const snowCapMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(1.62, 3.2, 7), snowPineMat, pineList.length);
+      const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.38, 2.8, 6), trunkMat, pineList.length);
+      const tier1Mesh = new THREE.InstancedMesh(this.createIrregularPineConeGeo(2.35, 3.3, 11), spruceMat, pineList.length);
+      const tier2Mesh = new THREE.InstancedMesh(this.createIrregularPineConeGeo(1.80, 2.9, 11), spruceMat, pineList.length);
+      const snowCapMesh = new THREE.InstancedMesh(this.createIrregularPineConeGeo(1.22, 2.3, 10), snowPineMat, pineList.length);
 
       trunkMesh.castShadow = true;
       tier1Mesh.castShadow = true; tier1Mesh.receiveShadow = true;
+      tier2Mesh.castShadow = true; tier2Mesh.receiveShadow = true;
       snowCapMesh.castShadow = true; snowCapMesh.receiveShadow = true;
 
-      const sprucePalette = [0x1c2f28, 0x22382f, 0x182922, 0x273f36];
+      const sprucePalette = [0x1c2e26, 0x22362d, 0x172720, 0x273c33];
       pineList.forEach((t, idx) => {
-        dummy.position.set(t.x, t.y + 1.2 * t.scale, t.z);
+        dummy.position.set(t.x, t.y + 1.25 * t.scale, t.z);
         dummy.rotation.set(0, t.rotY, 0);
         dummy.scale.setScalar(t.scale);
         dummy.updateMatrix();
         trunkMesh.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(t.x, t.y + 3.6 * t.scale, t.z);
+        dummy.position.set(t.x, t.y + 3.0 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY + 0.4, 0);
         dummy.updateMatrix();
         tier1Mesh.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(t.x, t.y + 5.7 * t.scale, t.z);
+        dummy.position.set(t.x, t.y + 4.7 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY + 1.2, 0);
+        dummy.updateMatrix();
+        tier2Mesh.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(t.x, t.y + 6.15 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY + 2.0, 0);
         dummy.updateMatrix();
         snowCapMesh.setMatrixAt(idx, dummy.matrix);
 
         color.setHex(sprucePalette[idx % sprucePalette.length]);
         tier1Mesh.setColorAt(idx, color);
+        color.offsetHSL(0, 0, 0.02);
+        tier2Mesh.setColorAt(idx, color);
       });
       if (tier1Mesh.instanceColor) tier1Mesh.instanceColor.needsUpdate = true;
-      scene.add(trunkMesh, tier1Mesh, snowCapMesh);
+      if (tier2Mesh.instanceColor) tier2Mesh.instanceColor.needsUpdate = true;
+      scene.add(trunkMesh, tier1Mesh, tier2Mesh, snowCapMesh);
 
       const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, flatShading: true });
-      const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.3, 0), rockMat, rockList.length);
+      const rockMesh = new THREE.InstancedMesh(this.createLayeredRockGeometry(), rockMat, rockList.length);
       rockMesh.castShadow = true; rockMesh.receiveShadow = true;
-      const glacialPalette = [0x505a64, 0x3b444d, 0x69747f, 0x8d9aa6];
+      const glacialPalette = [0x4b555f, 0x39424b, 0x646f7a, 0x7e8c98];
       rockList.forEach((r, idx) => {
-        dummy.position.set(r.x, r.y + r.sy * 0.4, r.z);
-        dummy.rotation.set(rng() * 0.4, r.rotY, rng() * 0.4);
-        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.position.set(r.x, r.y + r.sy * 0.36, r.z);
+        dummy.rotation.set(rng() * 0.3, r.rotY, rng() * 0.3);
+        dummy.scale.set(r.sx, r.sy * 0.85, r.sz);
         dummy.updateMatrix();
         rockMesh.setMatrixAt(idx, dummy.matrix);
         color.setHex(glacialPalette[idx % glacialPalette.length]);
@@ -1770,13 +2054,13 @@
       const broadList = [];
       const rockList = [];
 
-      for (let i = 0; i < 3600; i++) {
+      for (let i = 0; i < 3400; i++) {
         const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 50);
         const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 50);
         const h = MapData.getTerrainHeight(x, z);
 
         if (h < CONFIG.WATER_LEVEL + 1.0 || h > 22.0) continue;
-        if (MapData.getRoadDistance(x, z) < 7.5) continue;
+        if (MapData.getRoadDistance(x, z) < 8.5) continue;
         if (MapData.isOnBridge(x, z)) continue;
 
         const pd = MapData.ZONES.playerDeploy;
@@ -1787,7 +2071,7 @@
         let blocked = false;
         for (let j = 0; j < MapData.OBSTACLES.length; j++) {
           const ob = MapData.OBSTACLES[j];
-          if (Math.abs(x - ob.x) < ob.hw + 5.5 && Math.abs(z - ob.z) < ob.hd + 5.5) {
+          if (Math.abs(x - ob.x) < ob.hw + 7.0 && Math.abs(z - ob.z) < ob.hd + 7.0) {
             blocked = true;
             break;
           }
@@ -1798,55 +2082,56 @@
         if (slope > 0.48) continue;
 
         const forestDensity = valueNoise(x * 0.011 + 11.4, z * 0.011 - 7.3);
-        if (forestDensity < 0.42 && Math.abs(x) < 350 && Math.abs(z) < 350) continue;
+        if (forestDensity < 0.45 && Math.abs(x) < 420 && Math.abs(z) < 420) continue;
 
-        const scale = 0.85 + rng() * 0.80;
+        const scale = 0.85 + rng() * 0.78;
         const rotY = rng() * Math.PI * 2;
         const entry = { x: x, y: h - 0.18, z: z, scale: scale, rotY: rotY };
 
-        if (Math.abs(x) < 360 && Math.abs(z) < 360) {
+        if (Math.abs(x) < 680 && Math.abs(z) < 680) {
           MapData.FOREST_POINTS.push({ x: x, z: z });
         }
 
-        if (h > 5.5 || rng() < 0.62) {
+        if (h > 5.5 || rng() < 0.58) {
           pineList.push(entry);
         } else {
           broadList.push(entry);
         }
       }
 
-      for (let i = 0; i < 620; i++) {
+      for (let i = 0; i < 640; i++) {
         const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
         const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
         const h = MapData.getTerrainHeight(x, z);
         const slope = MapData.getTerrainSlope(x, z);
 
-        if (MapData.getRoadDistance(x, z) < 7.0 || MapData.isOnBridge(x, z)) continue;
-        if (slope < 0.20 && h > CONFIG.WATER_LEVEL + 1.5 && h < 10) continue;
-        if (h < CONFIG.WATER_LEVEL - 0.2) continue;
+        if (MapData.getRoadDistance(x, z) < 7.5 || MapData.isOnBridge(x, z)) continue;
+        if (slope < 0.18 && h > CONFIG.WATER_LEVEL + 1.5 && h < 10) continue;
+        if (h < CONFIG.WATER_LEVEL - 0.15) continue;
 
-        const sx = 1.2 + rng() * 3.0;
-        const sy = 0.8 + rng() * 2.2;
-        const sz = 1.2 + rng() * 2.9;
-        rockList.push({ x: x, y: h - 0.3, z: z, sx: sx, sy: sy, sz: sz, rotY: rng() * Math.PI * 2 });
+        const sx = 1.2 + rng() * 2.9;
+        const sy = 0.8 + rng() * 2.1;
+        const sz = 1.2 + rng() * 2.8;
+        rockList.push({ x: x, y: h - 0.35, z: z, sx: sx, sy: sy, sz: sz, rotY: rng() * Math.PI * 2 });
       }
 
       const dummy = new THREE.Object3D();
       const color = new THREE.Color();
 
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2e241b, roughness: 0.97, metalness: 0.01 });
-      const pineMat  = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.01 });
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2e231a, roughness: 0.97, metalness: 0.01 });
+      const pineMat  = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.01, flatShading: false });
 
-      const pineTrunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.36, 2.6, 6), trunkMat, pineList.length);
-      this.pineFoliage1 = new THREE.InstancedMesh(new THREE.ConeGeometry(2.05, 4.0, 7), pineMat, pineList.length);
-      this.pineFoliage2 = new THREE.InstancedMesh(new THREE.ConeGeometry(1.45, 3.3, 7), pineMat, pineList.length);
+      const pineTrunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.36, 2.7, 6), trunkMat, pineList.length);
+      this.pineFoliage1 = new THREE.InstancedMesh(this.createIrregularPineConeGeo(2.20, 3.6, 11), pineMat, pineList.length);
+      this.pineFoliage2 = new THREE.InstancedMesh(this.createIrregularPineConeGeo(1.55, 3.1, 11), pineMat, pineList.length);
 
       pineTrunkMesh.castShadow = true;
       this.pineFoliage1.castShadow = true;
       this.pineFoliage1.receiveShadow = true;
       this.pineFoliage2.castShadow = true;
+      this.pineFoliage2.receiveShadow = true;
 
-      const pinePalette = [0x172415, 0x1c2b19, 0x141f12, 0x22321d];
+      const pinePalette = [0x1c2b18, 0x22331c, 0x182515, 0x293b21];
       pineList.forEach((t, idx) => {
         dummy.position.set(t.x, t.y + 1.2 * t.scale, t.z);
         dummy.rotation.set(0, t.rotY, 0);
@@ -1854,32 +2139,36 @@
         dummy.updateMatrix();
         pineTrunkMesh.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(t.x, t.y + 3.5 * t.scale, t.z);
+        dummy.position.set(t.x, t.y + 3.4 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY + 0.5, 0);
         dummy.updateMatrix();
         this.pineFoliage1.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(t.x, t.y + 5.5 * t.scale, t.z);
+        dummy.position.set(t.x, t.y + 5.35 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY + 1.4, 0);
         dummy.updateMatrix();
         this.pineFoliage2.setMatrixAt(idx, dummy.matrix);
 
         color.setHex(pinePalette[idx % pinePalette.length]);
         this.pineFoliage1.setColorAt(idx, color);
-        color.offsetHSL(0, 0, 0.02);
+        color.offsetHSL(0, 0, 0.025);
         this.pineFoliage2.setColorAt(idx, color);
       });
-      this.pineFoliage1.instanceColor.needsUpdate = true;
-      this.pineFoliage2.instanceColor.needsUpdate = true;
+      if (this.pineFoliage1.instanceColor) this.pineFoliage1.instanceColor.needsUpdate = true;
+      if (this.pineFoliage2.instanceColor) this.pineFoliage2.instanceColor.needsUpdate = true;
       scene.add(pineTrunkMesh, this.pineFoliage1, this.pineFoliage2);
 
-      const broadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0.01 });
-      const broadTrunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.24, 0.4, 2.8, 6), trunkMat, broadList.length);
-      this.broadFoliage = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(2.15, 1), broadMat, broadList.length);
+      // Cây lá rộng đa cụm (2 khối tán lá lệch tự nhiên trên mỗi thân -> xóa hẳn hình dáng kẹo mút!)
+      const broadMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.01, flatShading: true });
+      const broadTrunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.42, 2.9, 6), trunkMat, broadList.length);
+      this.broadFoliage = new THREE.InstancedMesh(this.createOrganicCanopyGeo(), broadMat, broadList.length * 2);
 
       broadTrunkMesh.castShadow = true;
       this.broadFoliage.castShadow = true;
       this.broadFoliage.receiveShadow = true;
 
-      const broadPalette = [0x22301b, 0x2a3820, 0x303d23, 0x1d2917];
+      const broadPalette = [0x2a3a20, 0x334426, 0x3b4929, 0x24331c, 0x454f2b];
+      let bIdx = 0;
       broadList.forEach((t, idx) => {
         dummy.position.set(t.x, t.y + 1.35 * t.scale, t.z);
         dummy.rotation.set(0, t.rotY, 0);
@@ -1887,34 +2176,48 @@
         dummy.updateMatrix();
         broadTrunkMesh.setMatrixAt(idx, dummy.matrix);
 
-        dummy.position.set(t.x, t.y + 3.7 * t.scale, t.z);
+        // Cụm tán chính
+        dummy.position.set(t.x, t.y + 3.65 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
         dummy.scale.set(t.scale * 1.1, t.scale * 0.88, t.scale * 1.05);
         dummy.updateMatrix();
-        this.broadFoliage.setMatrixAt(idx, dummy.matrix);
-
+        this.broadFoliage.setMatrixAt(bIdx, dummy.matrix);
         color.setHex(broadPalette[idx % broadPalette.length]);
-        this.broadFoliage.setColorAt(idx, color);
+        this.broadFoliage.setColorAt(bIdx, color);
+        bIdx++;
+
+        // Cụm tán phụ lệch bên tạo dáng cây tự nhiên
+        const ox = Math.cos(t.rotY) * 1.1 * t.scale;
+        const oz = Math.sin(t.rotY) * 1.1 * t.scale;
+        dummy.position.set(t.x + ox, t.y + 3.05 * t.scale, t.z + oz);
+        dummy.rotation.set(0, t.rotY + 1.3, 0);
+        dummy.scale.set(t.scale * 0.78, t.scale * 0.68, t.scale * 0.78);
+        dummy.updateMatrix();
+        this.broadFoliage.setMatrixAt(bIdx, dummy.matrix);
+        color.offsetHSL(0, 0, 0.02);
+        this.broadFoliage.setColorAt(bIdx, color);
+        bIdx++;
       });
-      this.broadFoliage.instanceColor.needsUpdate = true;
+      if (this.broadFoliage.instanceColor) this.broadFoliage.instanceColor.needsUpdate = true;
       scene.add(broadTrunkMesh, this.broadFoliage);
 
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.97, metalness: 0.02, flatShading: true });
-      const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.25, 0), rockMat, rockList.length);
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.02, flatShading: true });
+      const rockMesh = new THREE.InstancedMesh(this.createLayeredRockGeometry(), rockMat, rockList.length);
       rockMesh.castShadow = true;
       rockMesh.receiveShadow = true;
 
-      const rockPalette = [0x454b4d, 0x393e40, 0x4f5250, 0x303536];
+      const rockPalette = [0x474c4e, 0x3a3f41, 0x525552, 0x313637];
       rockList.forEach((r, idx) => {
-        dummy.position.set(r.x, r.y + r.sy * 0.4, r.z);
-        dummy.rotation.set(rng() * 0.5, r.rotY, rng() * 0.5);
-        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.position.set(r.x, r.y + r.sy * 0.36, r.z);
+        dummy.rotation.set(rng() * 0.35, r.rotY, rng() * 0.35);
+        dummy.scale.set(r.sx, r.sy * 0.85, r.sz);
         dummy.updateMatrix();
         rockMesh.setMatrixAt(idx, dummy.matrix);
 
         color.setHex(rockPalette[idx % rockPalette.length]);
         rockMesh.setColorAt(idx, color);
       });
-      rockMesh.instanceColor.needsUpdate = true;
+      if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
       scene.add(rockMesh);
     }
   };

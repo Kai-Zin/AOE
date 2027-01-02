@@ -669,6 +669,17 @@
         }
       }
 
+      if (MapData.FOREST_POINTS && MapData.FOREST_POINTS.length > 0) {
+        const fRad = radius + 4.5;
+        const fRadSq = fRad * fRad;
+        for (let i = 0; i < MapData.FOREST_POINTS.length; i++) {
+          const fp = MapData.FOREST_POINTS[i];
+          const dx = x - fp.x;
+          const dz = z - fp.z;
+          if (dx * dx + dz * dz < fRadSq) return false;
+        }
+      }
+
       if (existingSites) {
         for (let i = 0; i < existingSites.length; i++) {
           const s = existingSites[i];

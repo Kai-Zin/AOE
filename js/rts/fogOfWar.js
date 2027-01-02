@@ -26,7 +26,7 @@
       this.texture.minFilter = THREE.LinearFilter;
       this.texture.magFilter = THREE.LinearFilter;
 
-      const segs = 90;
+      const segs = 128;
       const geo = new THREE.PlaneGeometry(CONFIG.PLAYABLE_SIZE, CONFIG.PLAYABLE_SIZE, segs, segs);
       geo.rotateX(-Math.PI / 2);
       const pos = geo.attributes.position;
@@ -34,13 +34,16 @@
         const x = pos.getX(i);
         const z = pos.getZ(i);
         const h = Math.max(Game.MapData.getTerrainHeight(x, z), CONFIG.WATER_LEVEL);
-        pos.setY(i, h + 1.35);
+        const bH = Game.MapData.isOnBridge(x, z) ? Game.MapData.getBridgeDeckY(x, z) : h;
+        pos.setY(i, Math.max(h, bH) + 2.5);
       }
 
       const mat = new THREE.MeshBasicMaterial({
         map: this.texture,
         transparent: true,
-        depthWrite: false
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1
       });
 
       this.overlayMesh = new THREE.Mesh(geo, mat);
@@ -58,7 +61,8 @@
         const x = pos.getX(i);
         const z = pos.getZ(i);
         const h = Math.max(Game.MapData.getTerrainHeight(x, z), wl);
-        pos.setY(i, h + 1.35);
+        const bH = Game.MapData.isOnBridge(x, z) ? Game.MapData.getBridgeDeckY(x, z) : h;
+        pos.setY(i, Math.max(h, bH) + 2.5);
       }
       pos.needsUpdate = true;
     },
@@ -121,13 +125,13 @@
       for (let i = 0; i < this.state.length; i++) {
         const s = this.state[i];
         const idx = i * 4;
-        data[idx]     = 11;
-        data[idx + 1] = 14;
-        data[idx + 2] = 12;
+        data[idx]     = 14;
+        data[idx + 1] = 17;
+        data[idx + 2] = 20;
         if (s === 0) {
-          data[idx + 3] = 238;
+          data[idx + 3] = 228;
         } else if (s === 1) {
-          data[idx + 3] = 135;
+          data[idx + 3] = 118;
         } else {
           data[idx + 3] = 0;
         }

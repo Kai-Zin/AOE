@@ -226,7 +226,7 @@
     // G9-CP4: Quét xoắn ốc quanh tâm màn hình để tự động chọn vị trí hợp lệ gần nhất khi mở đặt công trình trên điện thoại
     findNearestValidSite: function (typeId, cx, cz) {
       if (this.validateSite(typeId, cx, cz).ok) return { x: cx, z: cz };
-      for (let rad = 14; rad <= 74; rad += 12) {
+      for (let rad = 14; rad <= 126; rad += 12) {
         const steps = 16;
         for (let i = 0; i < steps; i++) {
           const a = (i / steps) * Math.PI * 2;
@@ -234,6 +234,19 @@
           const tz = cz + Math.sin(a) * rad;
           if (this.validateSite(typeId, tx, tz).ok) {
             return { x: tx, z: tz };
+          }
+        }
+      }
+      const hq = Game.MatchManager && Game.MatchManager.playerHQ;
+      if (hq && (Math.abs(cx - hq.x) > 40 || Math.abs(cz - hq.z) > 40)) {
+        for (let rad = 32; rad <= 120; rad += 14) {
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2;
+            const tx = hq.x + Math.cos(a) * rad;
+            const tz = hq.z + Math.sin(a) * rad;
+            if (this.validateSite(typeId, tx, tz).ok) {
+              return { x: tx, z: tz };
+            }
           }
         }
       }

@@ -63,6 +63,9 @@
           if (Game.SimState.mapId !== chosen) {
             Game.SimState.mapId = chosen;
             this.applySelectedMap();
+            if (this.inMainMenu && Game.MatchManager && Game.MatchManager.startNewMatch) {
+              Game.MatchManager.startNewMatch();
+            }
           }
         });
       });

@@ -153,44 +153,45 @@
       const grad = ctx.createLinearGradient(0, 0, 0, 256);
 
       if (mapId === "desert_front") {
-        // Bầu trời sa mạc điện ảnh: xanh dương khô ở đỉnh, chuyển vàng cát ấm ở đường chân trời
-        grad.addColorStop(0.0, "#4b6c8c");
-        grad.addColorStop(0.32, "#7f99ad");
-        grad.addColorStop(0.54, "#c8b08a");
-        grad.addColorStop(0.70, "#d4bc94");
-        grad.addColorStop(1.0, "#a88d67");
+        // Bầu trời sa mạc điện ảnh: xanh dương khô chuyển cam khói bụi & vàng cát ấm ở đường chân trời
+        grad.addColorStop(0.0, "#3b5875");
+        grad.addColorStop(0.30, "#6c879c");
+        grad.addColorStop(0.52, "#b59d7a");
+        grad.addColorStop(0.68, "#cab18b");
+        grad.addColorStop(1.0, "#917754");
       } else if (mapId === "frozen_front") {
-        // Bầu trời mùa đông bắc cực: xanh thép lạnh ở đỉnh, sương băng trắng bạc ở đường chân trời
-        grad.addColorStop(0.0, "#314963");
-        grad.addColorStop(0.32, "#6584a1");
-        grad.addColorStop(0.56, "#b4c8d9");
-        grad.addColorStop(0.74, "#d3dfe9");
-        grad.addColorStop(1.0, "#97abbd");
+        // Bầu trời mùa đông bắc cực: xanh thép lạnh ở đỉnh, sương băng xám bạc ở đường chân trời
+        grad.addColorStop(0.0, "#293e54");
+        grad.addColorStop(0.30, "#55718c");
+        grad.addColorStop(0.55, "#a3b8c9");
+        grad.addColorStop(0.74, "#c2d0dc");
+        grad.addColorStop(1.0, "#8598aa");
       } else {
-        // Bầu trời chiến trường ôn đới trầm: xanh xám u ám, khói nhẹ chân trời
-        grad.addColorStop(0.0, "#2f3c42");
-        grad.addColorStop(0.38, "#4c585a");
-        grad.addColorStop(0.60, "#666e69");
-        grad.addColorStop(1.0, "#3b423f");
+        // Bầu trời chiến trường ôn đới chiều u ám: mây xám thép có khe sáng vàng nhạt chân trời
+        grad.addColorStop(0.0, "#2f3d47");
+        grad.addColorStop(0.36, "#4d5c63");
+        grad.addColorStop(0.58, "#727b75");
+        grad.addColorStop(0.76, "#7a7d72");
+        grad.addColorStop(1.0, "#464d47");
       }
 
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 512, 256);
 
       // Vầng sáng mặt trời dịu trên bầu trời
-      const sx = 340, sy = mapId === "desert_front" ? 96 : (mapId === "frozen_front" ? 108 : 104);
-      const sunGrad = ctx.createRadialGradient(sx, sy, 4, sx, sy, 70);
+      const sx = 340, sy = mapId === "desert_front" ? 96 : (mapId === "frozen_front" ? 108 : 102);
+      const sunGrad = ctx.createRadialGradient(sx, sy, 4, sx, sy, 78);
       if (mapId === "desert_front") {
-        sunGrad.addColorStop(0.0, "rgba(255, 246, 220, 0.92)");
-        sunGrad.addColorStop(0.25, "rgba(255, 222, 165, 0.45)");
-        sunGrad.addColorStop(1.0, "rgba(255, 200, 130, 0)");
+        sunGrad.addColorStop(0.0, "rgba(255, 244, 214, 0.90)");
+        sunGrad.addColorStop(0.28, "rgba(245, 210, 152, 0.42)");
+        sunGrad.addColorStop(1.0, "rgba(245, 190, 120, 0)");
       } else if (mapId === "frozen_front") {
-        sunGrad.addColorStop(0.0, "rgba(246, 252, 255, 0.90)");
-        sunGrad.addColorStop(0.28, "rgba(205, 228, 248, 0.42)");
-        sunGrad.addColorStop(1.0, "rgba(170, 200, 225, 0)");
+        sunGrad.addColorStop(0.0, "rgba(244, 250, 255, 0.86)");
+        sunGrad.addColorStop(0.28, "rgba(195, 220, 242, 0.38)");
+        sunGrad.addColorStop(1.0, "rgba(165, 196, 222, 0)");
       } else {
-        sunGrad.addColorStop(0.0, "rgba(235, 228, 210, 0.55)");
-        sunGrad.addColorStop(0.35, "rgba(195, 198, 185, 0.22)");
+        sunGrad.addColorStop(0.0, "rgba(245, 232, 204, 0.65)");
+        sunGrad.addColorStop(0.34, "rgba(205, 200, 178, 0.25)");
         sunGrad.addColorStop(1.0, "rgba(150, 160, 155, 0)");
       }
       ctx.fillStyle = sunGrad;
@@ -240,59 +241,59 @@
       this.buildSkyDome(mapId);
 
       if (mapId === "desert_front") {
-        // Ánh nắng sa mạc kiểu Defilade: nắng vàng gắt xiên thấp + vùng bóng xanh lạnh có chiều sâu, tương phản sắc nét
-        const desertHaze = new THREE.Color(0xd2b88f);
+        // Ánh nắng sa mạc điện ảnh kiểu Defilade: nắng vàng xiên thấp sắc nét + bóng xanh thép sâu, không cháy sáng
+        const desertHaze = new THREE.Color(0xcab087);
         this.scene.background = desertHaze;
-        this.scene.fog = new THREE.Fog(0xd2b88f, 680, 2200);
-        this.hemiLight.color.setHex(0x9cc0de);       // Ánh trời xanh lạnh giúp vùng bóng có chiều sâu rõ ràng
-        this.hemiLight.groundColor.setHex(0x7c5d3c); // Phản xạ cát ấm nhẹ dưới gầm vật thể
-        this.hemiLight.intensity = 0.52;
-        this.sunLight.color.setHex(0xfff1d4);
-        this.sunLight.intensity = 2.38;
-        this.fillLight.color.setHex(0x6e90b5);
+        this.scene.fog = new THREE.Fog(0xcab087, 620, 2100);
+        this.hemiLight.color.setHex(0x88b0d4);
+        this.hemiLight.groundColor.setHex(0x6b5033);
+        this.hemiLight.intensity = 0.50;
+        this.sunLight.color.setHex(0xffebd0);
+        this.sunLight.intensity = 2.42;
+        this.fillLight.color.setHex(0x6083a8);
         this.fillLight.position.set(170, 90, -110);
         this.fillLight.intensity = 0.30;
         if (this.rimLight) {
-          this.rimLight.color.setHex(0xffe0a8);
+          this.rimLight.color.setHex(0xffdca3);
           this.rimLight.intensity = 0.20;
         }
-        this.renderer.toneMappingExposure = 0.98;
+        this.renderer.toneMappingExposure = 0.94;
       } else if (mapId === "frozen_front") {
-        // Mặt trận Tuyết kiểu Defilade: nắng đông trắng bạc xiên thấp + vùng bóng xanh băng sâu sắc nét
-        const frostHaze = new THREE.Color(0xc8d6e3);
+        // Mặt trận Tuyết kiểu Defilade: nắng đông xiên thấp có chiều sâu + bóng xanh băng giá sắc nét, chống lóa trắng
+        const frostHaze = new THREE.Color(0xbcccd9);
         this.scene.background = frostHaze;
-        this.scene.fog = new THREE.Fog(0xc8d6e3, 660, 2150);
-        this.hemiLight.color.setHex(0xb4d2ee);
-        this.hemiLight.groundColor.setHex(0x617282);
-        this.hemiLight.intensity = 0.56;
-        this.sunLight.color.setHex(0xf2f7ff);
-        this.sunLight.intensity = 2.08;
-        this.fillLight.color.setHex(0x587ba3);
+        this.scene.fog = new THREE.Fog(0xbcccd9, 580, 2020);
+        this.hemiLight.color.setHex(0x95b8d9);
+        this.hemiLight.groundColor.setHex(0x475563);
+        this.hemiLight.intensity = 0.52;
+        this.sunLight.color.setHex(0xf4f8ff);
+        this.sunLight.intensity = 2.12;
+        this.fillLight.color.setHex(0x4f749c);
         this.fillLight.position.set(170, 90, -110);
         this.fillLight.intensity = 0.34;
         if (this.rimLight) {
-          this.rimLight.color.setHex(0xd6ebff);
+          this.rimLight.color.setHex(0xd4e8fc);
           this.rimLight.intensity = 0.22;
         }
-        this.renderer.toneMappingExposure = 0.93;
+        this.renderer.toneMappingExposure = 0.90;
       } else {
-        // Bản đồ Thung Lũng Sông Xanh: tương phản sáng tối sắc nét kiểu điện ảnh
-        const hazeColor = new THREE.Color(0x4b5755);
+        // Thung Lũng Sông Xanh: nắng chiều xuyên mây xiên góc tạo tương phản sáng tối & sắc xanh ô-liu chiến trường
+        const hazeColor = new THREE.Color(0x68736e);
         this.scene.background = hazeColor;
-        this.scene.fog = new THREE.Fog(0x4b5755, 700, 2250);
-        this.hemiLight.color.setHex(0x88a7bd);
-        this.hemiLight.groundColor.setHex(0x283322);
-        this.hemiLight.intensity = 0.54;
-        this.sunLight.color.setHex(0xf5e7cc);
-        this.sunLight.intensity = 2.08;
-        this.fillLight.color.setHex(0x628096);
+        this.scene.fog = new THREE.Fog(0x68736e, 620, 2120);
+        this.hemiLight.color.setHex(0x88abc4);
+        this.hemiLight.groundColor.setHex(0x2a3322);
+        this.hemiLight.intensity = 0.56;
+        this.sunLight.color.setHex(0xf7e4c1);
+        this.sunLight.intensity = 2.28;
+        this.fillLight.color.setHex(0x5c7c94);
         this.fillLight.position.set(170, 90, -110);
         this.fillLight.intensity = 0.34;
         if (this.rimLight) {
-          this.rimLight.color.setHex(0xc8d4c0);
+          this.rimLight.color.setHex(0xd4dec6);
           this.rimLight.intensity = 0.22;
         }
-        this.renderer.toneMappingExposure = 0.98;
+        this.renderer.toneMappingExposure = 0.97;
       }
     },
 

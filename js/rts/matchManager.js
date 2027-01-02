@@ -175,8 +175,10 @@
 
       Game.FogOfWar.reset();
       Game.FogOfWar.update(999);
-      Game.CameraController.jumpTo(pSite.x, pSite.z);
       Game.CameraController.desiredZoom = Game.CONFIG.DEFAULT_ZOOM;
+      Game.CameraController.zoom = Game.CONFIG.DEFAULT_ZOOM;
+      Game.CameraController.jumpTo(pSite.x, pSite.z, true);
+      Game.CameraController.update(0);
 
       if (Game.HudController) {
         Game.HudController.updateHQBar();

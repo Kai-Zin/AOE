@@ -302,7 +302,8 @@
               this.setSelection([hitUnit], null, null, null, false);
             } else if (hitHQ) {
               this.setSelection([], Game.MatchManager.playerHQ, null, null, false);
-            } else if (hitBld && hitBld.faction === "player" && hitBld.state === "completed") {
+            } else if (hitBld && hitBld.faction === "player" &&
+                (hitBld.state === "completed" || !this.selectedUnits.some(u => u.typeId === "engineer"))) {
               this.setSelection([], null, null, hitBld, false);
             } else {
               this.handleRightClick(tx, ty);
@@ -496,7 +497,7 @@
       );
       hpFill.position.z = 0.02;
       hpBarGroup.add(hpBg, hpFill);
-      hpBarGroup.position.set(x, y + (spec.domain === "air" ? 6.8 : 8.2), z);
+      hpBarGroup.position.set(x, y + (spec.domain === "air" ? 6.8 : (spec.cat === "infantry" ? 5.6 : 8.2)), z);
       hpBarGroup.visible = faction === "enemy";
       Game.Engine.scene.add(hpBarGroup);
 
@@ -2224,7 +2225,7 @@
         }
 
         if (u.hpBarGroup) {
-          u.hpBarGroup.position.set(u.x, u.y + (u.spec.domain === "air" ? 6.8 : 8.2), u.z);
+          u.hpBarGroup.position.set(u.x, u.y + (u.spec.domain === "air" ? 6.8 : (u.spec.cat === "infantry" ? 5.6 : 8.2)), u.z);
           u.hpBarGroup.visible = u.mesh.visible && (u.hp < u.maxHp || u.faction === "enemy");
           u.hpBarGroup.quaternion.copy(Game.Engine.camera.quaternion);
         }

@@ -128,9 +128,19 @@
     return value;
   }
 
+  function getMapSeed(mapId) {
+    if (mapId === "desert_front") return 20270301;
+    if (mapId === "frozen_front") return 20270302;
+    return 20270303;
+  }
+
   Game.MathUtils = {
     mulberry32: mulberry32,
     rng: mulberry32(20270303),
+    resetMapSeed: function (mapId) {
+      this.rng = mulberry32(getMapSeed(mapId || (Game.SimState && Game.SimState.mapId)));
+      return this.rng;
+    },
     hash2D: hash2D,
     valueNoise: valueNoise,
     fbm: fbm

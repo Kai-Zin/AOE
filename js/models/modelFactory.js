@@ -106,43 +106,43 @@
       const armorBump      = this.createArmorBumpTexture();
 
       this.mats = {
-        armorTan:      new THREE.MeshStandardMaterial({ map: texArmorTan, bumpMap: armorBump, bumpScale: 0.08, roughness: 0.68, metalness: 0.34 }),
-        armorDesert:   new THREE.MeshStandardMaterial({ map: texArmorDesert, bumpMap: armorBump, bumpScale: 0.08, roughness: 0.72, metalness: 0.30 }),
-        armorSlate:    new THREE.MeshStandardMaterial({ map: texArmorSlate, bumpMap: armorBump, bumpScale: 0.08, roughness: 0.64, metalness: 0.38 }),
-        armorOlive:    new THREE.MeshStandardMaterial({ map: texArmorOlive, bumpMap: armorBump, bumpScale: 0.08, roughness: 0.72, metalness: 0.28 }),
-        armorDark:     new THREE.MeshStandardMaterial({ color: 0x363b35, bumpMap: armorBump, bumpScale: 0.06, roughness: 0.76, metalness: 0.36 }),
-        eraBlock:      new THREE.MeshStandardMaterial({ color: 0x4b5241, bumpMap: armorBump, bumpScale: 0.10, roughness: 0.70, metalness: 0.32 }),
-        gunmetal:      new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.38, metalness: 0.80 }),
-        hollowDark:    new THREE.MeshStandardMaterial({ color: 0x0f1111, roughness: 0.96, metalness: 0.08 }),
-        steelLight:    new THREE.MeshStandardMaterial({ color: 0x80898f, roughness: 0.42, metalness: 0.72 }),
-        rubber:        new THREE.MeshStandardMaterial({ color: 0x1b1d1d, roughness: 0.95, metalness: 0.04 }),
-        glass:         new THREE.MeshStandardMaterial({ color: 0x182e3b, roughness: 0.10, metalness: 0.88 }),
-        headlight:     new THREE.MeshStandardMaterial({ color: 0xf5e8c4, emissive: 0x6b5a34, roughness: 0.2, metalness: 0.1 }),
-        taillight:     new THREE.MeshStandardMaterial({ color: 0x992620, emissive: 0x44100d, roughness: 0.3 }),
+        armorTan:      new THREE.MeshStandardMaterial({ map: texArmorTan, bumpMap: armorBump, bumpScale: 0.09, roughness: 0.80, metalness: 0.22 }),
+        armorDesert:   new THREE.MeshStandardMaterial({ map: texArmorDesert, bumpMap: armorBump, bumpScale: 0.09, roughness: 0.84, metalness: 0.18 }),
+        armorSlate:    new THREE.MeshStandardMaterial({ map: texArmorSlate, bumpMap: armorBump, bumpScale: 0.09, roughness: 0.78, metalness: 0.24 }),
+        armorOlive:    new THREE.MeshStandardMaterial({ map: texArmorOlive, bumpMap: armorBump, bumpScale: 0.09, roughness: 0.84, metalness: 0.18 }),
+        armorDark:     new THREE.MeshStandardMaterial({ color: 0x323631, bumpMap: armorBump, bumpScale: 0.08, roughness: 0.82, metalness: 0.26 }),
+        eraBlock:      new THREE.MeshStandardMaterial({ color: 0x454c3c, bumpMap: armorBump, bumpScale: 0.11, roughness: 0.80, metalness: 0.22 }),
+        gunmetal:      new THREE.MeshStandardMaterial({ color: 0x262a2d, roughness: 0.48, metalness: 0.70 }),
+        hollowDark:    new THREE.MeshStandardMaterial({ color: 0x0f1111, roughness: 0.96, metalness: 0.05 }),
+        steelLight:    new THREE.MeshStandardMaterial({ color: 0x767f85, roughness: 0.50, metalness: 0.62 }),
+        rubber:        new THREE.MeshStandardMaterial({ color: 0x1a1c1c, roughness: 0.96, metalness: 0.03 }),
+        glass:         new THREE.MeshStandardMaterial({ color: 0x172933, roughness: 0.16, metalness: 0.78 }),
+        headlight:     new THREE.MeshStandardMaterial({ color: 0xe6d9b5, emissive: 0x4a3d22, roughness: 0.30, metalness: 0.10 }),
+        taillight:     new THREE.MeshStandardMaterial({ color: 0x8c241e, emissive: 0x380d0a, roughness: 0.40 }),
         afterburner:   new THREE.MeshBasicMaterial({ color: 0xffa633, transparent: true, opacity: 0.82 }),
-        canvas:        new THREE.MeshStandardMaterial({ color: 0x766e56, roughness: 0.95, metalness: 0.01 }),
-        uniformTan:    new THREE.MeshStandardMaterial({ color: 0x7a7158, roughness: 0.96, metalness: 0.01 }),
-        uniformOlive:  new THREE.MeshStandardMaterial({ color: 0x4e5840, roughness: 0.96, metalness: 0.01 }),
-        uniformRecon:  new THREE.MeshStandardMaterial({ color: 0x566064, roughness: 0.96, metalness: 0.01 }),
-        concrete:      new THREE.MeshStandardMaterial({ map: texConcrete, bumpMap: armorBump, bumpScale: 0.12, roughness: 0.95, metalness: 0.03 }),
-        oilTank:       new THREE.MeshStandardMaterial({ color: 0x7d6c50, bumpMap: armorBump, bumpScale: 0.06, roughness: 0.52, metalness: 0.48 }),
-        oilPool:       new THREE.MeshStandardMaterial({ color: 0x141717, roughness: 0.18, metalness: 0.55 }),
-        airGray:       new THREE.MeshStandardMaterial({ map: texAirHull, bumpMap: armorBump, bumpScale: 0.05, roughness: 0.46, metalness: 0.48 }),
-        airDark:       new THREE.MeshStandardMaterial({ color: 0x3b434a, roughness: 0.44, metalness: 0.56 }),
-        missileBody:   new THREE.MeshStandardMaterial({ color: 0x6c7262, roughness: 0.54, metalness: 0.38 }),
-        warhead:       new THREE.MeshStandardMaterial({ color: 0x993e28, roughness: 0.50, metalness: 0.30 }),
-        accentBlue:    new THREE.MeshStandardMaterial({ color: 0x4291c2, roughness: 0.55, metalness: 0.22 }),
-        accentRed:     new THREE.MeshStandardMaterial({ color: 0xb84639, roughness: 0.55, metalness: 0.22 }),
-        helmetEng:     new THREE.MeshStandardMaterial({ color: 0x9e8340, roughness: 0.65, metalness: 0.15 }),
-        skinTone:      new THREE.MeshStandardMaterial({ color: 0xa68972, roughness: 0.88, metalness: 0.01 }),
-        dustSkirt:     new THREE.MeshStandardMaterial({ color: 0x5c5342, roughness: 0.94, metalness: 0.06 }),
-        wreckCharred:  new THREE.MeshStandardMaterial({ color: 0x22201e, bumpMap: armorBump, bumpScale: 0.14, roughness: 0.93, metalness: 0.24 }),
-        whiteMark:     new THREE.MeshStandardMaterial({ color: 0xe6e4da, roughness: 0.85, metalness: 0.02 }),
-        radomeWhite:   new THREE.MeshStandardMaterial({ color: 0xd8dcd6, roughness: 0.62, metalness: 0.12 }),
-        craneYellow:   new THREE.MeshStandardMaterial({ color: 0xc99c2e, roughness: 0.58, metalness: 0.35 }),
-        hazardYellow:  new THREE.MeshStandardMaterial({ color: 0xd4a428, roughness: 0.72, metalness: 0.18 }),
-        asphaltDark:   new THREE.MeshStandardMaterial({ color: 0x252828, roughness: 0.95, metalness: 0.04 }),
-        sandbagMat:    new THREE.MeshStandardMaterial({ color: 0x998662, roughness: 0.96, metalness: 0.02 })
+        canvas:        new THREE.MeshStandardMaterial({ color: 0x6e6650, roughness: 0.96, metalness: 0.01 }),
+        uniformTan:    new THREE.MeshStandardMaterial({ color: 0x706851, roughness: 0.97, metalness: 0.01 }),
+        uniformOlive:  new THREE.MeshStandardMaterial({ color: 0x48523b, roughness: 0.97, metalness: 0.01 }),
+        uniformRecon:  new THREE.MeshStandardMaterial({ color: 0x4f585c, roughness: 0.97, metalness: 0.01 }),
+        concrete:      new THREE.MeshStandardMaterial({ map: texConcrete, bumpMap: armorBump, bumpScale: 0.15, roughness: 0.96, metalness: 0.02 }),
+        oilTank:       new THREE.MeshStandardMaterial({ color: 0x706046, bumpMap: armorBump, bumpScale: 0.08, roughness: 0.64, metalness: 0.36 }),
+        oilPool:       new THREE.MeshStandardMaterial({ color: 0x121515, roughness: 0.22, metalness: 0.45 }),
+        airGray:       new THREE.MeshStandardMaterial({ map: texAirHull, bumpMap: armorBump, bumpScale: 0.06, roughness: 0.56, metalness: 0.38 }),
+        airDark:       new THREE.MeshStandardMaterial({ color: 0x363d44, roughness: 0.52, metalness: 0.46 }),
+        missileBody:   new THREE.MeshStandardMaterial({ color: 0x646a5a, roughness: 0.62, metalness: 0.30 }),
+        warhead:       new THREE.MeshStandardMaterial({ color: 0x8c3a26, roughness: 0.58, metalness: 0.22 }),
+        accentBlue:    new THREE.MeshStandardMaterial({ color: 0x3c7da6, roughness: 0.72, metalness: 0.12 }),
+        accentRed:     new THREE.MeshStandardMaterial({ color: 0x9e3d32, roughness: 0.72, metalness: 0.12 }),
+        helmetEng:     new THREE.MeshStandardMaterial({ color: 0x8a7239, roughness: 0.80, metalness: 0.08 }),
+        skinTone:      new THREE.MeshStandardMaterial({ color: 0x9c8069, roughness: 0.92, metalness: 0.01 }),
+        dustSkirt:     new THREE.MeshStandardMaterial({ color: 0x544b3b, roughness: 0.95, metalness: 0.04 }),
+        wreckCharred:  new THREE.MeshStandardMaterial({ color: 0x201e1c, bumpMap: armorBump, bumpScale: 0.15, roughness: 0.94, metalness: 0.20 }),
+        whiteMark:     new THREE.MeshStandardMaterial({ color: 0xd0cec4, roughness: 0.90, metalness: 0.02 }),
+        radomeWhite:   new THREE.MeshStandardMaterial({ color: 0xc8cdc7, roughness: 0.74, metalness: 0.08 }),
+        craneYellow:   new THREE.MeshStandardMaterial({ color: 0xa6812b, roughness: 0.72, metalness: 0.24 }),
+        hazardYellow:  new THREE.MeshStandardMaterial({ color: 0xad8629, roughness: 0.80, metalness: 0.12 }),
+        asphaltDark:   new THREE.MeshStandardMaterial({ color: 0x242727, roughness: 0.96, metalness: 0.03 }),
+        sandbagMat:    new THREE.MeshStandardMaterial({ color: 0x8a7958, roughness: 0.97, metalness: 0.01 })
       };
 
       this.armorVariants = [this.mats.armorTan, this.mats.armorOlive, this.mats.armorDesert];
@@ -433,34 +433,34 @@
         faction: fac,
         mirrorEnemy: mirrorEnemy,
         armorPrimary: new THREE.MeshStandardMaterial({
-          map: camoTex, bumpMap: bump, bumpScale: 0.08, roughness: 0.72, metalness: 0.28
+          map: camoTex, bumpMap: bump, bumpScale: 0.09, roughness: 0.80, metalness: 0.20
         }),
         armorSecondary: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.secondary), bumpMap: bump, bumpScale: 0.08, roughness: 0.76, metalness: 0.25
+          color: shiftCol(C.secondary), bumpMap: bump, bumpScale: 0.09, roughness: 0.84, metalness: 0.16
         }),
         armorAir: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.trim), bumpMap: bump, bumpScale: 0.05, roughness: 0.54, metalness: 0.42
+          color: shiftCol(C.trim), bumpMap: bump, bumpScale: 0.06, roughness: 0.62, metalness: 0.34
         }),
         wall: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.wall), bumpMap: bump, bumpScale: 0.12, roughness: 0.92, metalness: 0.05
+          color: shiftCol(C.wall), bumpMap: bump, bumpScale: 0.14, roughness: 0.94, metalness: 0.04
         }),
         roof: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.roof), bumpMap: bump, bumpScale: 0.08, roughness: 0.78, metalness: 0.26
+          color: shiftCol(C.roof), bumpMap: bump, bumpScale: 0.09, roughness: 0.84, metalness: 0.18
         }),
         trim: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.trim), roughness: 0.72, metalness: 0.24
+          color: shiftCol(C.trim), roughness: 0.78, metalness: 0.18
         }),
         fence: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.fence), roughness: 0.85, metalness: 0.18
+          color: shiftCol(C.fence), roughness: 0.88, metalness: 0.14
         }),
         gate: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.gate), roughness: 0.68, metalness: 0.34
+          color: shiftCol(C.gate), roughness: 0.74, metalness: 0.26
         }),
         uniform: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.uniform), roughness: 0.96, metalness: 0.01
+          color: shiftCol(C.uniform), roughness: 0.97, metalness: 0.01
         }),
         helmet: new THREE.MeshStandardMaterial({
-          color: shiftCol(C.helmet), roughness: 0.84, metalness: 0.08
+          color: shiftCol(C.helmet), roughness: 0.90, metalness: 0.04
         }),
         factionAccent: fac === "enemy" ? this.mats.accentRed : this.mats.accentBlue,
         nationAccent: new THREE.MeshStandardMaterial({
@@ -949,16 +949,24 @@
       roofCap.position.set(-6.0, 12.4, -3.5);
       g.add(tower, glassBand, roofCap);
 
-      // Cột radar liên lạc quay trên nóc
+      // Cột radar liên lạc quay trên nóc (chảo radar lõm + thanh thu sóng)
       const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.52, 6.5, 8), M.gunmetal);
       mast.position.set(1.8, 10.6, -5.8);
       mast.castShadow = true;
       const radarGroup = new THREE.Group();
       radarGroup.position.set(1.8, 14.0, -5.8);
-      const dish = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 0.7, 0.9, 14), M.steelLight);
-      dish.rotation.x = 0.55;
+      const dish = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 0.65, 0.85, 14, 1, true), M.steelLight);
+      dish.material = dish.material.clone();
+      dish.material.side = THREE.DoubleSide;
+      dish.rotation.x = 0.65;
       dish.castShadow = true;
-      radarGroup.add(dish);
+      const dishRim = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.14, 6, 14), M.armorDark);
+      dishRim.rotation.x = Math.PI / 2 + 0.65;
+      dishRim.position.set(0, 0.28, 0.22);
+      const feedHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 1.8, 6), M.gunmetal);
+      feedHorn.rotation.x = 0.65;
+      feedHorn.position.set(0, 0.72, 0.68);
+      radarGroup.add(dish, dishRim, feedHorn);
       g.add(mast, radarGroup);
       g.userData.radarDish = radarGroup;
 
@@ -2314,7 +2322,7 @@
     },
 
     getUnitVisualScale: function (typeId) {
-      if (typeId === "engineer" || typeId === "infantry" || typeId === "recon") return 3.2;
+      if (typeId === "engineer" || typeId === "infantry" || typeId === "recon") return 2.25;
       if (typeId === "icbm") return 2.05;
       if (typeId === "fighter_jet" || typeId === "helicopter") return 2.35;
       return 2.25;

@@ -149,6 +149,48 @@
 
   const OBSTACLES = [];
   const FOREST_POINTS = [];
+  const BATTLE_SMOKE_SITES = [];
+
+  // Tạo dốc dẫn mượt hai đầu cầu và đảm bảo mặt đất không đâm xuyên mặt cầu hoặc tụt hố dưới chân dốc
+  function applyBridgeApproachGrade(x, z, h) {
+    const bridges = getActiveBridges();
+    for (let i = 0; i < bridges.length; i++) {
+      const b = bridges[i];
+      const dx = Math.abs(x - b.x);
+      const dz = Math.abs(z - b.z);
+      const halfW = b.width * 0.5 + 3.2;
+      const halfLen = b.length * 0.5;
+      if (dx > halfW || dz > halfLen + 22) continue;
+
+      const xFade = dx <= b.width * 0.5 ? 1.0 : Math.max(0, 1 - (dx - b.width * 0.5) / 3.2);
+      // Dưới lòng cầu (giữa sông): giữ nguyên độ sâu dòng chảy dưới gầm cầu
+      if (dz < halfLen - 5.5) continue;
+
+      // Vùng đầu cầu & đường dẫn (dz từ halfLen - 5.5 đến halfLen + 22)
+      const targetH = b.deckY - 0.08;
+      let zFade = 0;
+      if (dz < halfLen + 4.5) {
+        // Từ mép đầu cầu vào 5.5m trong lòng cầu: chuyển dần xuống sông để đất không đâm lên mặt cầu
+        zFade = dz < halfLen - 1.5
+          ? Math.max(0, (dz - (halfLen - 5.5)) / 4.0)
+          : 1.0;
+      } else {
+        // Ngoài đầu cầu: hòa mượt về cao độ địa hình xung quanh
+        const tOut = Math.min(1, (dz - (halfLen + 4.5)) / 17.5);
+        zFade = 1.0 - tOut * tOut * (3 - 2 * tOut);
+      }
+
+      const blend = xFade * zFade;
+      if (blend > 0) {
+        h = h * (1 - blend) + targetH * blend;
+        // Bảo vệ tuyệt đối không cho nền đất nhô cao hơn mặt cầu ngay sát hai đầu cầu
+        if (dz <= halfLen + 6.0 && dx <= b.width * 0.52) {
+          h = Math.min(h, b.deckY + 0.08);
+        }
+      }
+    }
+    return h;
+  }
 
   function getRoadDistance(x, z) {
     if (isDesertMap()) {
@@ -246,7 +288,7 @@
         const smooth = t * t * (3 - 2 * t);
         h = h * (1 - smooth) + (-5.0) * smooth;
       }
-      return h;
+      return applyBridgeApproachGrade(x, z, h);
     }
 
     if (isFrozenMap()) {
@@ -313,7 +355,7 @@
         const smooth = t * t * (3 - 2 * t);
         h = h * (1 - smooth) + (-5.2) * smooth;
       }
-      return h;
+      return applyBridgeApproachGrade(x, z, h);
     }
 
     // THUNG LŨNG SÔNG XANH
@@ -359,7 +401,7 @@
       h = h * (1 - smooth) + (-5.4) * smooth;
     }
 
-    return h;
+    return applyBridgeApproachGrade(x, z, h);
   }
 
   function getBridgeAt(x, z, extraX, extraZ) {
@@ -381,7 +423,7 @@
 
   function getBridgeDeckY(x, z) {
     const b = getBridgeAt(x, z, 1.5, 4.0);
-    return b ? b.deckY : getActiveBridges()[0].deckY;
+    return (b ? b.deckY : getActiveBridges()[0].deckY) + 0.36;
   }
 
   function getTerrainSlope(x, z) {
@@ -428,6 +470,7 @@
     get ZONES()   { return getActiveZones(); },
     OBSTACLES: OBSTACLES,
     FOREST_POINTS: FOREST_POINTS,
+    BATTLE_SMOKE_SITES: BATTLE_SMOKE_SITES,
     getRiverCenterZ: getRiverCenterZ,
     getRiverHalfWidth: getRiverHalfWidth,
     getMainRoadX: function (z) {

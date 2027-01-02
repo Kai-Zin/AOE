@@ -212,10 +212,14 @@
       this.desiredTarget.z = Math.max(minZ, Math.min(maxZ, this.desiredTarget.z));
     },
 
-    jumpTo: function (x, z) {
+    jumpTo: function (x, z, snap) {
       this.desiredTarget.x = x;
       this.desiredTarget.z = z;
       this.clampTarget();
+      if (snap && this.target) {
+        this.target.x = this.desiredTarget.x;
+        this.target.z = this.desiredTarget.z;
+      }
     },
 
     reset: function () {
@@ -229,10 +233,11 @@
     },
 
     update: function (dt) {
+      const safeDt = Math.max(0, Math.min(0.1, dt || 0));
       const CONFIG = Game.CONFIG;
       const camera = Game.Engine.camera;
 
-      const panSpeed = (this.zoom * 0.62) * dt;
+      const panSpeed = (this.zoom * 0.62) * safeDt;
       let moveRight = 0;
       let moveBack = 0;
       if (this.keys["KeyW"] || this.keys["ArrowUp"])    moveBack -= panSpeed;
@@ -253,7 +258,7 @@
       const prevZ = this.target.z;
       const prevZoom = this.zoom;
 
-      const smooth = 1 - Math.exp(-10 * dt);
+      const smooth = 1 - Math.exp(-10 * safeDt);
       this.target.lerp(this.desiredTarget, smooth);
       this.zoom += (this.desiredZoom - this.zoom) * smooth;
 
