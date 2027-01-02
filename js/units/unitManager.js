@@ -90,8 +90,10 @@
 
       window.addEventListener("mousemove", (e) => {
         if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
-          const pt = this.raycastGround(e.clientX, e.clientY);
-          if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
+          if (!Game.CameraController || !Game.CameraController.isDragging) {
+            const pt = this.raycastGround(e.clientX, e.clientY);
+            if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
+          }
           return;
         }
         if (this.placingTypeId) {
@@ -117,8 +119,12 @@
         if (performance.now() - this.lastTouchEndTime < 600) return;
         if (e.button === 0) {
           if (Game.BuildingManager && Game.BuildingManager.placingTypeId && e.target === canvas) {
-            const pt = this.raycastGround(e.clientX, e.clientY);
-            if (pt) Game.BuildingManager.confirmPlacement(pt.x, pt.z);
+            const movedPlace = Math.hypot(e.clientX - this.boxStart.x, e.clientY - this.boxStart.y);
+            const draggedCam = !!(Game.CameraController && Game.CameraController.didPanDrag);
+            if (!draggedCam && movedPlace <= 7) {
+              const pt = this.raycastGround(e.clientX, e.clientY);
+              if (pt) Game.BuildingManager.confirmPlacement(pt.x, pt.z);
+            }
             return;
           }
           if (this.placingTypeId && e.target === canvas) {
@@ -179,8 +185,6 @@
           touchStart = { x: t.clientX, y: t.clientY };
 
           if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
-            const pt = this.raycastGround(t.clientX, t.clientY);
-            if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
             return;
           }
           if (this.placingTypeId) {
@@ -205,8 +209,6 @@
         const t = e.touches[0];
 
         if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
-          const pt = this.raycastGround(t.clientX, t.clientY);
-          if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
           return;
         }
         if (this.placingTypeId) {
@@ -258,10 +260,14 @@
           }
         }
 
-        // Đặt công trình trên điện thoại: chạm/kéo để căn chỉnh vị trí, xác nhận bằng nút "✓ Đặt xây" (không bị đặt nhầm!)
+        // Đặt công trình trên điện thoại: kéo 1 ngón = kéo bản đồ, 2 ngón = zoom, chạm ngắn (<12px) = dời xem trước, bấm ✓ xác nhận!
         if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
-          const pt = this.raycastGround(tx, ty);
-          if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
+          const wasPanOrPinch = !!(Game.CameraController && Game.CameraController.didTouchPanOrPinch);
+          if (!wasPanOrPinch && moved < 12) {
+            if (Game.CameraController) Game.CameraController.followCameraOnMobilePlace = false;
+            const pt = this.raycastGround(tx, ty);
+            if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
+          }
           touchStart = null;
           return;
         }
@@ -569,17 +575,11 @@
         rerouteCooldown: 0,
         animPhase: Math.random() * Math.PI * 2,
         recoilTimer: 0,
-        // Trạng thái Trại tập trung quân (G15)
-        campId: null,
-        campZone: null,
-        campSlot: -1,
-        campSlotPos: null,
-        campState: "none",       // none | rallying | returning | stationed
-        idleWaitTimer: 0,
-        campReturnDelay: 180 + ((this.nextId * 17) % 61), // 3–4 phút (180–240s)
-        lastCombatTime: 0,
-        hasHadActivity: false,
-        campRetryCooldown: 0
+        rerouteFailCount: 0,
+        buildStandPos: null,
+        buildRetryCount: 0,
+        slideDir: 0,
+        slideHoldTimer: 0
       };
 
       model.userData.unitRef = unit;
@@ -673,9 +673,20 @@
       const pt = this.raycastGround(clientX, clientY);
       if (!pt) return;
 
-      // 2. Chọn Công trình người chơi
+      // 2. Công trình người chơi: nếu đang chọn Công binh và click vào công trình ĐANG XÂY DỞ -> điều Công binh đi xây tiếp ngay!
       const bld = Game.BuildingManager && Game.BuildingManager.findBuildingAt(pt.x, pt.z);
       if (bld && bld.faction === "player") {
+        if (bld.state !== "completed" && this.selectedUnits.length > 0) {
+          const selEngs = this.selectedUnits.filter(u => u.typeId === "engineer" && u.faction === "player" && u.hp > 0);
+          if (selEngs.length > 0) {
+            const needsAssign = selEngs.some(u => u.assignedBuildingId !== bld.id || (u.jobState !== "moving_to_build" && u.jobState !== "building"));
+            if (needsAssign) {
+              Game.BuildingManager.assignEngineersToBuilding(selEngs, bld);
+              Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
+              return;
+            }
+          }
+        }
         this.setSelection([], null, null, bld);
         return;
       }
@@ -741,7 +752,6 @@
         return { ok: false, reason: u.spec.name + " đã hết đạn, đang quay về sân bay tiếp tế." };
       }
 
-      if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
       u.attackTarget = target;
       u.missionCenter = { x: target.x, z: target.z };
       u.lastKnownTargetPos = { x: target.x, z: target.z };
@@ -807,7 +817,6 @@
           continue;
         }
 
-        if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
         u.attackTarget = target;
         u.path = [];
         u.moveTarget = null;
@@ -885,35 +894,13 @@
         return this.issueAttackOrder(nearEnemy, nearEnemy.spec.name);
       }
 
-      // G15: Chuột phải / chạm vào Trại tập trung đã hoàn thành của phe ta -> Điều các đơn vị đang chọn vào đóng tại Trại này!
-      if (targetBld && targetBld.faction === "player" && targetBld.typeId === "rally_camp" && targetBld.state === "completed") {
-        if (Game.RallyCampManager && Game.RallyCampManager.orderUnitsToCamp) {
-          const sentToCamp = Game.RallyCampManager.orderUnitsToCamp(this.selectedUnits, targetBld);
-          if (sentToCamp > 0) {
-            if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(targetBld.x, targetBld.z, 0x7be884);
-            Game.SoundManager.playMoveOrder(this.selectedUnits[0].spec.cat);
-            Game.HudController.showToast("Đã điều " + sentToCamp + " đơn vị về " + targetBld.name + ".", false);
-            Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
-            return true;
-          }
-        }
-      }
-
-      // Kiểm tra Công trường đang xây -> Điều Công binh đến thi công
+      // Kiểm tra Công trường đang xây dở -> Điều toàn bộ Công binh đang chọn đến xây tiếp (Req 4)
       if (targetBld && targetBld.faction === "player" && targetBld.state !== "completed") {
-        let builtAny = false;
-        for (let i = 0; i < this.selectedUnits.length; i++) {
-          const u = this.selectedUnits[i];
-          if (u.typeId === "engineer") {
-            if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
-            if (Game.BuildingManager.assignEngineerToBuilding(u, targetBld)) builtAny = true;
-          }
-        }
-        if (builtAny) {
-          if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(targetBld.x, targetBld.z, 0xf2c94c);
-          Game.SoundManager.playMoveOrder("infantry");
+        const selEngs = this.selectedUnits.filter(u => u.typeId === "engineer" && u.faction === "player" && u.hp > 0);
+        if (selEngs.length > 0) {
+          const builtCount = Game.BuildingManager.assignEngineersToBuilding(selEngs, targetBld);
           Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
-          return true;
+          if (builtCount > 0) return true;
         }
       }
 
@@ -924,10 +911,9 @@
         for (let i = 0; i < this.selectedUnits.length; i++) {
           const u = this.selectedUnits[i];
           if (u.typeId === "engineer") {
-            if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
+            if (u.assignedBuildingId && Game.BuildingManager) Game.BuildingManager.cancelEngineerBuildTask(u);
             if (Game.LogisticsManager.assignEngineerToField(u, oil)) assignedAny = true;
           } else if (u.typeId === "oil_truck") {
-            if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
             if (Game.LogisticsManager.assignTruckToField(u, oil)) assignedAny = true;
           }
         }
@@ -961,7 +947,6 @@
             lastError = u.spec.name + " đang tiếp tế tại sân bay, vui lòng chờ xong.";
             continue;
           }
-          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.missionCenter = { x: wx, z: wz };
           u.missionTimer = u.typeId === "fighter_jet" ? 16.0 : 20.0;
           u.attackTarget = null;
@@ -986,12 +971,12 @@
               continue;
             }
           }
-          const pathAA = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, wx, wz);
+          const navClsAA = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(u) : u.spec.moveClass;
+          const pathAA = Game.Navigation.findPath(navClsAA, u.x, u.z, wx, wz);
           if (!pathAA) {
             lastError = "Không tìm được đường di chuyển hợp lệ cho Bệ phòng không.";
             continue;
           }
-          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.attackTarget = null;
           if (u.aaState === "deployed" || u.aaState === "deploying") {
             u.aaState = "packing";
@@ -1021,32 +1006,32 @@
           if (u.assignedBuildingId) Game.BuildingManager.cancelEngineerBuildTask(u);
         }
 
+        const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(u) : u.spec.moveClass;
         const row = Math.floor(i / cols);
         const col = i % cols;
         const sepR = this.getSeparationRadius(u);
-        const spacing = Math.max(8.0, sepR * 2.05);
+        const spacing = Math.max(8.5, sepR * 2.05);
         let tx = wx + (col - (cols - 1) / 2) * spacing;
         let tz = wz + (row - (Math.ceil(count / cols) - 1) / 2) * spacing;
 
-        // Nếu điểm tản đội hình rơi vào nước/vật cản -> rút về tâm điểm chạm hợp lệ
-        if (!Game.Navigation.canMoveTo(u.spec.moveClass, tx, tz, false).ok) {
+        if (!Game.Navigation.canMoveTo(navCls, tx, tz, false).ok) {
           tx = wx;
           tz = wz;
         }
 
-        const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz) ||
-                     ((tx !== wx || tz !== wz) ? Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, wx, wz) : null);
+        const path = Game.Navigation.findPath(navCls, u.x, u.z, tx, tz) ||
+                     ((tx !== wx || tz !== wz) ? Game.Navigation.findPath(navCls, u.x, u.z, wx, wz) : null);
         if (!path) {
-          const why = Game.Navigation.canMoveTo(u.spec.moveClass, wx, wz);
+          const why = Game.Navigation.canMoveTo(navCls, wx, wz, false);
           lastError = why.ok ? "Không tìm được đường đi hợp lệ tới vị trí này." : why.reason;
           continue;
         }
 
-        if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
         u.attackTarget = null;
         u.path = path;
         u.moveTarget = path[0];
         u.stuckTimer = 0;
+        u.rerouteFailCount = 0;
         u.progressTimer = 0;
         u.lastCheckX = u.x;
         u.lastCheckZ = u.z;
@@ -1201,7 +1186,6 @@
       if (!unit) return;
       const scene = Game.Engine.scene;
       Game.LogisticsManager.onUnitRemoved(unit);
-      if (Game.RallyCampManager && Game.RallyCampManager.onUnitRemoved) Game.RallyCampManager.onUnitRemoved(unit);
       if (Game.SquadManager) Game.SquadManager.onUnitRemoved(unit);
 
       // G7: Nếu bị tiêu diệt trong chiến đấu -> giữ lại mô hình làm xác xe cháy hoặc bộ binh ngã xuống
@@ -1238,7 +1222,6 @@
       for (let i = 0; i < this.selectedUnits.length; i++) {
         const u = this.selectedUnits[i];
         Game.LogisticsManager.onUnitRemoved(u);
-        if (Game.RallyCampManager && Game.RallyCampManager.onUnitRemoved) Game.RallyCampManager.onUnitRemoved(u);
         if (Game.SquadManager) Game.SquadManager.onUnitRemoved(u);
         const idx = this.units.indexOf(u);
         if (idx !== -1) {
@@ -1332,11 +1315,13 @@
       } else {
         if (slope > 0.40 || h > 14.2) return false;
       }
-      if (Nav && Nav.checkStructureCollision && Nav.checkStructureCollision(x, z, 0.3)) return false;
+      // Đồng nhất khoảng đệm công trình với Navigation để đơn vị KHÔNG BAO GIỜ đẩy đồng đội vào vùng cấm công trình!
+      const clearPad = (Nav && Nav.getStructureClearance) ? Math.max(1.8, Nav.getStructureClearance(u) - 0.65) : 2.6;
+      if (Nav && Nav.checkStructureCollision && Nav.checkStructureCollision(x, z, clearPad)) return false;
       return true;
     },
 
-    // G9-CP2 + G10: Giải thuật tách xe 3 vòng có chế độ làn cầu thông minh -> không kẹt cứng trên cầu & không xuyên lan can
+    // G16: Giải thuật tách xe 3 vòng đồng nhất với lưới A* — chống đẩy nhau vào công trình, chống rung lắc & hỗ trợ làn cầu
     applyUnitSeparation: function (simDt) {
       const len = this.units.length;
       if (len === 0) return;
@@ -1358,9 +1343,12 @@
         u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
       };
 
-      // Chạy 3 vòng lặp ngắn để giải hết va chạm dây chuyền
+      const structures = blds.slice();
+      if (mm && mm.playerHQ && mm.playerHQ.hp > 0) structures.push(mm.playerHQ);
+      if (mm && mm.enemyHQ && mm.enemyHQ.hp > 0) structures.push(mm.enemyHQ);
+
       for (let pass = 0; pass < 3; pass++) {
-        // 1. Tách các đơn vị không chồng chéo lên nhau
+        // 1. Tách các đơn vị không chồng chéo lên nhau (tuyệt đối không đẩy vào công trình)
         for (let i = 0; i < len; i++) {
           const a = this.units[i];
           if (a.spec.domain === "air") continue;
@@ -1369,17 +1357,12 @@
           for (let j = i + 1; j < len; j++) {
             const b = this.units[j];
             if (b.spec.domain !== a.spec.domain) continue;
-            // Hai đơn vị đang đỗ đúng ô riêng biệt trong cùng Trại tập trung -> giữ nguyên hàng lối ngay ngắn, không xô lệch
-            if (a.campState === "stationed" && b.campState === "stationed" && a.campId && a.campId === b.campId &&
-                (a.campZone !== b.campZone || a.campSlot !== b.campSlot)) {
-              continue;
-            }
             const bBridge = Nav && Nav.getBridgeCorridorAt ? Nav.getBridgeCorridorAt(b.x, b.z, 12) : null;
             const onBridgeZone = !!(aBridge || bBridge);
 
             const rA = onBridgeZone ? this.getBridgeSeparationRadius(a) : this.getSeparationRadius(a);
             const rB = onBridgeZone ? this.getBridgeSeparationRadius(b) : this.getSeparationRadius(b);
-            const minDist = rA + rB + (onBridgeZone ? 0.3 : 0.6);
+            const minDist = rA + rB + (onBridgeZone ? 0.3 : 0.45);
 
             const dx = a.x - b.x;
             const dz = a.z - b.z;
@@ -1390,18 +1373,15 @@
               let nx = dist > 0.05 ? dx / safeDist : Math.cos((a.id * 1.9 + b.id * 0.7));
               let nz = dist > 0.05 ? dz / safeDist : Math.sin((a.id * 1.9 + b.id * 0.7));
               const pen = minDist - dist;
-              const push = Math.min(onBridgeZone ? 1.55 : 2.4, pen * 0.45 + 0.16 * simDt * 18);
+              const push = Math.min(onBridgeZone ? 1.55 : 2.1, pen * 0.42 + 0.14 * simDt * 16);
 
-              // Trên cầu: điều phối làn tránh kẹt đối đầu (ngược chiều tách sang 2 làn trái/phải, cùng chiều xếp hàng dọc theo trục cầu)
               if (onBridgeZone) {
                 const aDirZ = a.moveTarget ? Math.sign(a.moveTarget.z - a.z) : 0;
                 const bDirZ = b.moveTarget ? Math.sign(b.moveTarget.z - b.z) : 0;
                 if (aDirZ !== 0 && bDirZ !== 0 && aDirZ === -bDirZ) {
-                  // Đi ngược chiều nhau trên cầu -> tách nhẹ sang 2 làn phải/trái để vượt nhau không kẹt cứng
                   nx = aDirZ > 0 ? 0.88 : -0.88;
                   nz = nz * 0.35;
                 } else {
-                  // Đi cùng chiều hoặc dừng trên cầu -> giảm đẩy ngang ra lan can, ưu tiên giãn cách dọc trục cầu
                   nx *= 0.45;
                   if (Math.abs(nz) < 0.25) nz = (a.z >= b.z ? 0.85 : -0.85);
                 }
@@ -1410,62 +1390,109 @@
                 nz /= nLen;
               }
 
-              const aFixed = (a.spec.spd <= 0) || (a.typeId === "fixed_aa" && !a.moveTarget) || (a.campState === "stationed");
-              const bFixed = (b.spec.spd <= 0) || (b.typeId === "fixed_aa" && !b.moveTarget) || (b.campState === "stationed");
+              const aFixed = (a.spec.spd <= 0) || (a.typeId === "fixed_aa" && !a.moveTarget);
+              const bFixed = (b.spec.spd <= 0) || (b.typeId === "fixed_aa" && !b.moveTarget);
+
+              // Quy tắc tránh nhau bên phải khi 2 đơn vị đang di chuyển đối đầu/cắt chéo -> triệt tiêu kẹt đối xứng!
+              if (!onBridgeZone && a.moveTarget && b.moveTarget && !aFixed && !bFixed) {
+                const txPass = -nz;
+                const tzPass = nx;
+                const bxMix = nx + txPass * 0.36;
+                const bzMix = nz + tzPass * 0.36;
+                const bLen = Math.hypot(bxMix, bzMix) || 1;
+                nx = bxMix / bLen;
+                nz = bzMix / bLen;
+              }
+
+              const tryPushUnit = (unitObj, pxDir, pzDir, mag) => {
+                const tx = unitObj.x + pxDir * mag;
+                const tz = unitObj.z + pzDir * mag;
+                if (this.isSeparationPosSafe(unitObj, tx, tz)) {
+                  unitObj.x = tx;
+                  unitObj.z = tz;
+                  return;
+                }
+                const t1x = unitObj.x + (-pzDir) * mag * 0.85;
+                const t1z = unitObj.z + (pxDir) * mag * 0.85;
+                if (this.isSeparationPosSafe(unitObj, t1x, t1z)) {
+                  unitObj.x = t1x;
+                  unitObj.z = t1z;
+                  return;
+                }
+                const t2x = unitObj.x + (pzDir) * mag * 0.85;
+                const t2z = unitObj.z + (-pxDir) * mag * 0.85;
+                if (this.isSeparationPosSafe(unitObj, t2x, t2z)) {
+                  unitObj.x = t2x;
+                  unitObj.z = t2z;
+                }
+              };
 
               if (!aFixed && !bFixed) {
-                // Nếu 1 đơn vị đang di chuyển gặp 1 đơn vị đứng yên trên cầu -> đơn vị đứng yên nhường đường mạnh hơn
                 let wA = 0.5, wB = 0.5;
-                if (onBridgeZone && a.moveTarget && !b.moveTarget) { wA = 0.22; wB = 0.78; }
-                else if (onBridgeZone && !a.moveTarget && b.moveTarget) { wA = 0.78; wB = 0.22; }
+                if (a.moveTarget && !b.moveTarget) { wA = 0.28; wB = 0.72; }
+                else if (!a.moveTarget && b.moveTarget) { wA = 0.72; wB = 0.28; }
 
-                const nax = a.x + nx * push * wA;
-                const naz = a.z + nz * push * wA;
-                const nbx = b.x - nx * push * wB;
-                const nbz = b.z - nz * push * wB;
-                if (this.isSeparationPosSafe(a, nax, naz)) { a.x = nax; a.z = naz; }
-                if (this.isSeparationPosSafe(b, nbx, nbz)) { b.x = nbx; b.z = nbz; }
+                tryPushUnit(a, nx, nz, push * wA);
+                tryPushUnit(b, -nx, -nz, push * wB);
               } else if (!aFixed) {
-                const nax = a.x + nx * push;
-                const naz = a.z + nz * push;
-                if (this.isSeparationPosSafe(a, nax, naz)) { a.x = nax; a.z = naz; }
+                tryPushUnit(a, nx, nz, push);
               } else if (!bFixed) {
-                const nbx = b.x - nx * push;
-                const nbz = b.z - nz * push;
-                if (this.isSeparationPosSafe(b, nbx, nbz)) { b.x = nbx; b.z = nbz; }
+                tryPushUnit(b, -nx, -nz, push);
               }
             }
           }
         }
 
-        // 2. Đẩy bật xe/lính không cho chui đè vào Nhà chính hoặc Công trình vừa xây (như Xưởng cơ giới, Doanh trại)
-        const structures = blds.slice();
-        if (mm && mm.playerHQ && mm.playerHQ.hp > 0) structures.push(mm.playerHQ);
-        if (mm && mm.enemyHQ && mm.enemyHQ.hp > 0) structures.push(mm.enemyHQ);
-
+        // 2. Bảo vệ cứng chống xuyên Nhà chính & Công trình (nhỏ hơn bán kính né A* 0.55m -> KHÔNG RUNG LẮC!)
         for (let i = 0; i < len; i++) {
           const u = this.units[i];
           if (u.spec.domain === "air" || u.spec.spd <= 0) continue;
-          const rU = this.getSeparationRadius(u);
+          const uClear = (Nav && Nav.getStructureClearance) ? Nav.getStructureClearance(u) : 4.5;
+          const padS = Math.max(2.0, uClear - 0.55);
 
           for (let s = 0; s < structures.length; s++) {
             const st = structures[s];
-            // G15: Khuôn viên Trại tập trung đã hoàn thành cho phép quân đi vào đường nội bộ & bãi đỗ
-            if (st.typeId === "rally_camp" && st.state === "completed") continue;
-            const minS = (st.radius || 14) + rU * 0.72;
+            const minS = (st.radius || 14) + padS;
             const dx = u.x - st.x;
             const dz = u.z - st.z;
             const d = Math.hypot(dx, dz);
             if (d < minS) {
-              const sd = d > 0.05 ? d : 0.05;
-              const nx = d > 0.05 ? dx / sd : 0;
-              const nz = d > 0.05 ? dz / sd : 1;
-              const pushOut = Math.min(2.6, (minS - d) * 0.65);
-              const tx = u.x + nx * pushOut;
-              const tz = u.z + nz * pushOut;
-              if (this.isSeparationPosSafe(u, tx, tz)) {
-                u.x = tx;
-                u.z = tz;
+              const baseAng = d > 0.05 ? Math.atan2(dz, dx) : (u.id * 1.1);
+              const pushOut = Math.min(3.2, (minS - d) * 0.85 + 0.25);
+
+              const escapeAngles = [0, 0.62, -0.62, 1.22, -1.22, 1.85, -1.85];
+              for (let ea = 0; ea < escapeAngles.length; ea++) {
+                const ang = baseAng + escapeAngles[ea];
+                const tx = u.x + Math.cos(ang) * pushOut;
+                const tz = u.z + Math.sin(ang) * pushOut;
+                const half = Game.CONFIG.PLAYABLE_SIZE / 2 - 10;
+                if (Math.abs(tx) > half || Math.abs(tz) > half) continue;
+                const otherHit = Nav && Nav.checkStructureCollision ? Nav.checkStructureCollision(tx, tz, 1.2, st.id) : null;
+                if (!otherHit) {
+                  u.x = tx;
+                  u.z = tz;
+                  break;
+                }
+              }
+            }
+          }
+
+          // Bảo vệ chống chui vào tường / hàng rào / nhà dân (OBSTACLES dạng hộp)
+          const obsList = MapData.OBSTACLES || [];
+          const boxPad = Math.min(padS, 3.0);
+          for (let oi = 0; oi < obsList.length; oi++) {
+            const ob = obsList[oi];
+            const limX = ob.hw + boxPad;
+            const limZ = ob.hd + boxPad;
+            const ox = u.x - ob.x;
+            const oz = u.z - ob.z;
+            if (Math.abs(ox) < limX && Math.abs(oz) < limZ) {
+              const penX = limX - Math.abs(ox);
+              const penZ = limZ - Math.abs(oz);
+              if (penX < penZ) {
+                u.x += (ox >= 0 ? 1 : -1) * Math.min(2.6, penX + 0.18);
+              } else {
+                u.z += (oz >= 0 ? 1 : -1) * Math.min(2.6, penZ + 0.18);
               }
             }
           }
@@ -1542,13 +1569,8 @@
         }
         if (u.y >= targetCruiseY) {
           u.y = targetCruiseY;
-          if ((u.campState === "rallying" || u.campState === "returning") && u.campSlotPos) {
-            u.airState = "camp_ferry";
-            u.status = (u.campState === "rallying") ? "Đang tập trung" : "Đang trở về trại";
-          } else {
-            u.airState = "en_route";
-            u.status = "Đang hành quân";
-          }
+          u.airState = "en_route";
+          u.status = "Đang hành quân";
         }
         u.mesh.position.set(u.x, u.y, u.z);
         u.selRing.position.set(u.x, groundY + 0.35, u.z);
@@ -1652,42 +1674,7 @@
             : 8.0;
           u.status = "Đang tiếp tế (" + u.resupplyTimer.toFixed(1) + "s)";
         }
-      } else if (u.airState === "camp_ferry") {
-        // Nếu hết đạn trên đường về trại -> bắt buộc về Sân bay tiếp tế (Trại KHÔNG thay thế Sân bay!)
-        if (u.ammo <= 0 || !u.campSlotPos) {
-          if (Game.RallyCampManager) Game.RallyCampManager.releaseUnitSlot(u);
-          u.airState = "returning";
-          u.status = "Hết đạn — Quay về sân bay tiếp tế";
-        } else {
-          const distC = steerTowards(u.campSlotPos.x, u.campSlotPos.z, 0.95);
-          u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
-          if (distC < 10) {
-            u.airState = "camp_landing";
-            u.status = "Đang hạ cánh vào trại";
-          }
-        }
-      } else if (u.airState === "camp_landing") {
-        if (!u.campSlotPos) {
-          u.airState = "returning";
-        } else {
-          u.x += (u.campSlotPos.x - u.x) * Math.min(1, simDt * 4.2);
-          u.z += (u.campSlotPos.z - u.z) * Math.min(1, simDt * 4.2);
-          u.y -= 13 * simDt;
-          u.mesh.rotation.z *= 0.82;
-          let yDiff = (u.campSlotPos.yaw || Math.PI / 2) - u.mesh.rotation.y;
-          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-          u.mesh.rotation.y += yDiff * Math.min(1, simDt * 4);
-          if (u.y <= parkedY) {
-            u.x = u.campSlotPos.x;
-            u.z = u.campSlotPos.z;
-            u.y = parkedY;
-            u.airState = "parked";
-            u.campState = "stationed";
-            u.idleWaitTimer = 0;
-            u.status = "Đang nghỉ tại trại";
-          }
-        }
+
       } else if (u.airState === "resupplying") {
         u.resupplyTimer -= simDt;
         u.status = "Đang tiếp tế (" + Math.max(0, u.resupplyTimer).toFixed(1) + "s)";
@@ -1775,7 +1762,8 @@
           u.attackTarget = null;
           u.status = "Hết đạn — Đang về căn cứ nạp lại";
           if (hq) {
-            const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, hq.x + 18, hq.z);
+            const navClsIcbm = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(u) : u.spec.moveClass;
+            const path = Game.Navigation.findPath(navClsIcbm, u.x, u.z, hq.x + 28, hq.z);
             if (path) {
               u.path = path;
               u.moveTarget = path[0];
@@ -1862,16 +1850,34 @@
         if (u.rerouteCooldown > 0) u.rerouteCooldown = Math.max(0, u.rerouteCooldown - simDt);
 
         if (u.spec.domain !== "air" && u.moveTarget) {
+          const navCls = Nav.getUnitNavClass ? Nav.getUnitNavClass(u) : u.spec.moveClass;
+          const onBridgeNow = Nav.getBridgeCorridorAt ? !!Nav.getBridgeCorridorAt(u.x, u.z, 10) : false;
+          const dynReach = onBridgeNow ? 5.2 : Math.max(4.8, this.getSeparationRadius(u) * 0.90);
+
+          // Tự động bỏ qua waypoint trung gian đã vượt qua (khi nhiều xe tản đội hình né nhau) -> không quay đầu kẹt vòng lặp!
+          while (u.path && u.path.length > 1 && !onBridgeNow) {
+            const w0 = u.path[0];
+            const w1 = u.path[1];
+            const d0 = Math.hypot(w0.x - u.x, w0.z - u.z);
+            const dotPassed = (u.x - w0.x) * (w1.x - w0.x) + (u.z - w0.z) * (w1.z - w0.z);
+            if (d0 < dynReach || (dotPassed > 0 && d0 < dynReach * 2.4 && Nav.isSegmentPassable && Nav.isSegmentPassable(navCls, u.x, u.z, w1.x, w1.z))) {
+              u.path.shift();
+              u.moveTarget = u.path[0];
+              u.stuckTimer = 0;
+            } else {
+              break;
+            }
+          }
+
           const dx = u.moveTarget.x - u.x;
           const dz = u.moveTarget.z - u.z;
           const dist = Math.hypot(dx, dz);
           const isIntermediate = u.path && u.path.length > 1;
-          const onBridgeNow = Nav.getBridgeCorridorAt ? !!Nav.getBridgeCorridorAt(u.x, u.z, 10) : false;
-          // Nới nhẹ bán kính chạm waypoint trung gian (đặc biệt trên cầu) để xe không bị khựng lại vì lệch làn 2-3m
-          const reachDist = isIntermediate ? (onBridgeNow ? 5.2 : 3.6) : 2.6;
+          const reachDist = isIntermediate ? dynReach : 3.0;
 
           if (dist < reachDist) {
             u.stuckTimer = 0;
+            u.rerouteFailCount = 0;
             if (isIntermediate) {
               u.path.shift();
               u.moveTarget = u.path[0];
@@ -1881,49 +1887,114 @@
               if (u.jobState === "idle") u.status = "Sẵn sàng";
             }
           } else {
-            const previewStep = Math.min(dist, u.spec.spd * simDt);
-            const nx = u.x + (dx / dist) * previewStep;
-            const nz = u.z + (dz / dist) * previewStep;
+            const forestMod = (Game.NationSystem && Game.NationSystem.getForestModifiers)
+              ? Game.NationSystem.getForestModifiers(u)
+              : { speedMult: 1.0 };
+            const previewStep = Math.min(dist, u.spec.spd * (forestMod.speedMult || 1.0) * simDt);
+            const uxDir = dx / dist;
+            const uzDir = dz / dist;
+            const nx = u.x + uxDir * previewStep;
+            const nz = u.z + uzDir * previewStep;
 
-            const check = Nav.canMoveTo(u.spec.moveClass, nx, nz, true);
+            const check = Nav.canMoveTo(navCls, nx, nz, true);
             if (!check.ok) {
-              // Nếu đang sát mép đầu cầu bị lệch X -> nắn mượt về trục tâm cầu hợp lệ trước khi tìm đường mới
+              let movedAround = false;
+              const finalPt = (u.path && u.path.length > 0) ? u.path[u.path.length - 1] : u.moveTarget;
+
+              // 1. Nếu sát đầu cầu -> nắn mượt về trục tim cầu
               const nearBr = Nav.getBridgeCorridorAt ? Nav.getBridgeCorridorAt(u.x, u.z, 16) : null;
-              let nudged = false;
               if (nearBr) {
                 const toCenterX = Math.sign(nearBr.x - u.x) * Math.min(Math.abs(nearBr.x - u.x), previewStep);
                 const tryX = u.x + toCenterX;
                 const tryZ = u.z + Math.sign(dz) * previewStep * 0.55;
-                if (Nav.canMoveTo(u.spec.moveClass, tryX, tryZ, true).ok) {
+                if (Nav.canMoveTo(navCls, tryX, tryZ, true).ok) {
                   u.x = tryX;
                   u.z = tryZ;
                   movedDistThisFrame = Math.hypot(toCenterX, previewStep * 0.55);
-                  nudged = true;
+                  movedAround = true;
                 }
               }
 
-              if (!nudged) {
-                const finalPt = u.path && u.path.length > 0 ? u.path[u.path.length - 1] : null;
-                const reroute = (finalPt && u.rerouteCooldown <= 0)
-                  ? Nav.findPath(u.spec.moveClass, u.x, u.z, finalPt.x, finalPt.z)
-                  : null;
-                if (reroute && reroute.length > 0) {
-                  u.path = reroute;
-                  u.moveTarget = reroute[0];
-                  u.rerouteCooldown = 0.6;
-                } else if (u.rerouteCooldown <= 0) {
-                  u.path = [];
-                  u.moveTarget = null;
-                  u.status = "Bị chặn địa hình";
+              if (u.slideHoldTimer > 0) u.slideHoldTimer = Math.max(0, u.slideHoldTimer - simDt);
+
+              // 2. Trượt tiếp tuyến vòng qua rìa công trình / vật cản có ghi nhớ hướng rẽ (slideDir) -> chống rung qua lại!
+              if (!movedAround) {
+                const baseAngle = Math.atan2(uzDir, uxDir);
+                const pref = (u.slideHoldTimer > 0 && u.slideDir !== 0) ? u.slideDir : 1;
+                const tryAngles = [0.55 * pref, 1.05 * pref, 1.52 * pref, -0.55 * pref, -1.05 * pref, -1.52 * pref];
+                let bestSlide = null;
+                let bestScore = Infinity;
+                for (let k = 0; k < tryAngles.length; k++) {
+                  const a = baseAngle + tryAngles[k];
+                  const sx = u.x + Math.cos(a) * previewStep;
+                  const sz = u.z + Math.sin(a) * previewStep;
+                  if (!Nav.canMoveTo(navCls, sx, sz, true).ok) continue;
+                  const signBias = (Math.sign(tryAngles[k]) === pref && u.slideHoldTimer > 0) ? -4.0 : 0;
+                  const dGoal = Math.hypot(u.moveTarget.x - sx, u.moveTarget.z - sz) + signBias;
+                  if (dGoal < bestScore) {
+                    bestScore = dGoal;
+                    bestSlide = { x: sx, z: sz, dir: Math.sign(tryAngles[k]) };
+                  }
+                }
+                if (bestSlide) {
+                  u.x = bestSlide.x;
+                  u.z = bestSlide.z;
+                  u.slideDir = bestSlide.dir;
+                  u.slideHoldTimer = 0.85;
+                  movedDistThisFrame = previewStep;
+                  movedAround = true;
+                } else if (check.obstacle) {
+                  // Nếu đơn vị đang kẹt bên trong vùng đệm vật cản -> lùi thẳng ra ngoài tâm vật cản để thoát kẹt!
+                  const ob = check.obstacle;
+                  const ex = u.x - ob.cx;
+                  const ez = u.z - ob.cz;
+                  const eLen = Math.hypot(ex, ez) || 1;
+                  const escX = u.x + (ex / eLen) * previewStep;
+                  const escZ = u.z + (ez / eLen) * previewStep;
+                  const escH = MapData.getTerrainHeight(escX, escZ);
+                  if (navCls === "amphibious" || escH >= Game.CONFIG.WATER_LEVEL + 0.25) {
+                    u.x = escX;
+                    u.z = escZ;
+                    movedDistThisFrame = previewStep;
+                    movedAround = true;
+                  }
                 }
               }
+
+              // 3. Tự động tìm đường A* mới vòng qua công trình khi đường cũ bị chặn
+              if (finalPt && u.rerouteCooldown <= 0) {
+                const reroute = Nav.findPath(navCls, u.x, u.z, finalPt.x, finalPt.z);
+                if (reroute && reroute.length > 0) {
+                  if (reroute.length > 1 && Math.hypot(reroute[0].x - u.x, reroute[0].z - u.z) < 4.5) {
+                    reroute.shift();
+                  }
+                  u.path = reroute;
+                  u.moveTarget = reroute[0];
+                  u.rerouteCooldown = 0.65;
+                  u.rerouteFailCount = 0;
+                } else {
+                  u.rerouteFailCount = (u.rerouteFailCount || 0) + 1;
+                  u.rerouteCooldown = 0.7;
+                  if (!movedAround && u.rerouteFailCount >= 3) {
+                    u.path = [];
+                    u.moveTarget = null;
+                    if (u.jobState === "idle") u.status = "Đường đi bị chặn";
+                  }
+                }
+              }
+
+              if (movedAround) {
+                this.clampOnBridgeDeck(u);
+                const rawH = MapData.getTerrainHeight(u.x, u.z);
+                const surfaceY = MapData.isOnBridge(u.x, u.z) ? MapData.getBridgeDeckY(u.x, u.z) : Math.max(rawH, Game.CONFIG.WATER_LEVEL);
+                u.y = surfaceY;
+                u.mesh.position.set(u.x, u.y, u.z);
+                u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
+              }
             } else {
-              const forestMod = (Game.NationSystem && Game.NationSystem.getForestModifiers)
-                ? Game.NationSystem.getForestModifiers(u)
-                : { speedMult: 1.0 };
-              const realStep = previewStep * (check.speedMult || 1.0) * (forestMod.speedMult || 1.0);
-              u.x += (dx / dist) * realStep;
-              u.z += (dz / dist) * realStep;
+              const realStep = previewStep * (check.speedMult || 1.0);
+              u.x += uxDir * realStep;
+              u.z += uzDir * realStep;
               this.clampOnBridgeDeck(u);
               movedDistThisFrame = realStep;
 
@@ -1939,37 +2010,47 @@
               let yawDiff = desiredYaw - u.mesh.rotation.y;
               while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
               while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-              const turnSpd = u.spec.cat === "infantry" ? 10.0 : 4.6;
+              const turnSpd = u.spec.cat === "infantry" ? 10.0 : 4.8;
               u.mesh.rotation.y += Math.max(-turnSpd * simDt, Math.min(turnSpd * simDt, yawDiff));
               u.selRing.position.set(u.x, Math.max(surfaceY, Game.CONFIG.WATER_LEVEL) + 0.32, u.z);
             }
 
-            // Phát hiện & tự gỡ kẹt khi nhiều đơn vị cùng qua cầu hoặc hẻm hẹp (luôn tuân thủ địa hình hợp lệ)
+            // Phát hiện & tự gỡ kẹt dứt khoát (không đứng bất động hay rung vô thời hạn!)
             u.progressTimer = (u.progressTimer || 0) + simDt;
-            if (u.progressTimer >= 0.55) {
+            if (u.progressTimer >= 0.50) {
               const deltaMoved = Math.hypot(u.x - (u.lastCheckX || u.x), u.z - (u.lastCheckZ || u.z));
               u.lastCheckX = u.x;
               u.lastCheckZ = u.z;
               u.progressTimer = 0;
 
-              if (deltaMoved < 0.75) {
-                u.stuckTimer = (u.stuckTimer || 0) + 0.55;
-                if (u.stuckTimer >= 1.1 && u.rerouteCooldown <= 0) {
-                  const finalPt = u.path && u.path.length > 0 ? u.path[u.path.length - 1] : null;
-                  if (finalPt && !isIntermediate && Math.hypot(finalPt.x - u.x, finalPt.z - u.z) <= 13.5) {
-                    // Đã đứng rất sát đích nhưng bị đồng đội chiếm đúng điểm -> dừng gọn tại chỗ
+              if (deltaMoved < 0.85) {
+                u.stuckTimer = (u.stuckTimer || 0) + 0.50;
+                const finalPt = u.path && u.path.length > 0 ? u.path[u.path.length - 1] : null;
+                if (u.stuckTimer >= 1.0 && u.rerouteCooldown <= 0) {
+                  if (finalPt && !isIntermediate && u.jobState === "idle" && Math.hypot(finalPt.x - u.x, finalPt.z - u.z) <= 14.5) {
                     u.path = [];
                     u.moveTarget = null;
                     u.stuckTimer = 0;
-                    if (u.jobState === "idle") u.status = "Sẵn sàng";
+                    u.status = "Sẵn sàng";
                   } else if (finalPt) {
-                    const altPath = Nav.findPath(u.spec.moveClass, u.x, u.z, finalPt.x, finalPt.z);
+                    const altPath = Nav.findPath(navCls, u.x, u.z, finalPt.x, finalPt.z);
                     if (altPath && altPath.length > 0) {
+                      if (altPath.length > 1 && Math.hypot(altPath[0].x - u.x, altPath[0].z - u.z) < 4.5) {
+                        altPath.shift();
+                      }
                       u.path = altPath;
                       u.moveTarget = altPath[0];
+                      u.rerouteCooldown = 0.9;
+                    } else {
+                      u.rerouteFailCount = (u.rerouteFailCount || 0) + 1;
+                      u.rerouteCooldown = 0.9;
                     }
-                    u.stuckTimer = 0;
-                    u.rerouteCooldown = 1.0;
+                    if (u.stuckTimer >= 3.0) {
+                      u.path = [];
+                      u.moveTarget = null;
+                      u.stuckTimer = 0;
+                      if (u.jobState === "idle") u.status = "Sẵn sàng";
+                    }
                   }
                 }
               } else {
@@ -2060,18 +2141,7 @@
               rig.torsoGroup.position.y = 0.74;
               rig.torsoGroup.rotation.x = 0.12 - kick * 0.45;
               if (rig.head) rig.head.rotation.y *= 0.85;
-            } else if (u.campState === "stationed") {
-              // G15: Hoạt ảnh sinh hoạt nhẹ khi nghỉ ngơi trong Trại tập trung (hạ súng thoải mái, quay đầu trò chuyện, nhún chân nhẹ)
-              const restWave = Math.sin(ph * 0.75);
-              const chatWave = Math.sin(ph * 0.55 + s * 1.7);
-              rig.root.position.y += (0 - rig.root.position.y) * Math.min(1, simDt * 6);
-              rig.leftLeg.rotation.x = restWave * 0.08;
-              rig.rightLeg.rotation.x = -restWave * 0.08;
-              rig.leftArm.rotation.x = -0.10 + chatWave * 0.14;
-              rig.rightArm.rotation.x += (0.08 - rig.rightArm.rotation.x) * Math.min(1, simDt * 5);
-              rig.torsoGroup.position.y = 0.76 + Math.sin(ph * 1.1) * 0.032;
-              rig.torsoGroup.rotation.x = restWave * 0.04;
-              if (rig.head) rig.head.rotation.y = chatWave * 0.52;
+
             } else {
               // Đứng nghỉ tự nhiên: hít thở nhẹ + quay đầu quan sát xung quanh
               rig.root.position.y += (0 - rig.root.position.y) * Math.min(1, simDt * 6);

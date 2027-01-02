@@ -218,14 +218,6 @@
           const b = blds[i];
           if (b.faction === "enemy" && Fog && !Fog.isVisible(b.x, b.z)) continue;
           const p = toMini(b.x, b.z);
-          if (b.typeId === "rally_camp") {
-            this.ctx.fillStyle = b.faction === "enemy" ? "rgba(217, 86, 69, 0.45)" : (b.state === "completed" ? "rgba(116, 214, 128, 0.42)" : "rgba(176, 214, 138, 0.35)");
-            this.ctx.fillRect(p.mx - 5, p.my - 4.5, 10, 9);
-            this.ctx.strokeStyle = b.faction === "enemy" ? "#f07262" : "#9af08a";
-            this.ctx.lineWidth = 1.2;
-            this.ctx.strokeRect(p.mx - 5, p.my - 4.5, 10, 9);
-            continue;
-          }
           this.ctx.fillStyle = b.faction === "enemy" ? "#d95645" : (b.state === "completed" ? "#5cb8e6" : "#8fd19e");
           this.ctx.fillRect(p.mx - 3, p.my - 3, 6, 6);
         }

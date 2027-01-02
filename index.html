@@ -276,16 +276,6 @@
       <div class="recruit-grid" id="ui-recruit-grid"></div>
       <div class="recruit-queue-info" id="ui-recruit-queue"></div>
     </div>
-    <!-- Khu vực điều khiển Trại tập trung quân (G15) -->
-    <div class="camp-section hidden" id="ui-camp-section">
-      <div class="camp-summary-bar" id="ui-camp-summary">Đang đóng: 0 • Đang về: 0 • Sức chứa: 0/20</div>
-      <div class="camp-zone-title">Chọn theo binh chủng:</div>
-      <div class="camp-zone-grid" id="ui-camp-zones"></div>
-      <div class="camp-actions-row">
-        <button type="button" class="hud-btn camp-act-btn" id="btn-camp-select-all">Chọn toàn bộ quân</button>
-        <button type="button" class="hud-btn action-launch camp-act-btn" id="btn-camp-deploy-all">Điều quân ra trại</button>
-      </div>
-    </div>
     <div class="unit-actions" id="ui-actions-row">
       <button class="hud-btn" id="btn-unit-zoom">Zoom gần</button>
       <button class="hud-btn action-launch hidden" id="btn-unit-action">Hành động</button>
@@ -293,6 +283,13 @@
       <button class="hud-btn action-danger" id="btn-unit-delete">Xóa</button>
     </div>
     </div>
+  </div>
+
+  <!-- Thanh trạng thái & nút Hủy xây dựng rõ ràng trên PC khi kéo map chọn vị trí xây (G16) -->
+  <div class="hud-panel pc-place-bar hidden" id="pc-place-bar">
+    <span class="pc-place-dot" id="pc-place-dot"></span>
+    <span class="pc-place-text" id="pc-place-text">Đang chọn vị trí xây dựng...</span>
+    <button type="button" class="hud-btn action-danger" id="btn-pc-place-cancel">Hủy xây dựng</button>
   </div>
 
   <!-- G9-CP4: Cụm nút V / X nổi bám sát vị trí 3D công trình đang đặt để dễ bấm trên điện thoại -->
@@ -362,7 +359,6 @@
   <script src="./js/rts/logisticsManager.js"></script>
   <script src="./js/rts/buildingCatalog.js"></script>
   <script src="./js/rts/buildingManager.js"></script>
-  <script src="./js/rts/rallyCampManager.js"></script>
   <script src="./js/rts/combatManager.js"></script>
   <script src="./js/rts/squadManager.js"></script>
   <script src="./js/rts/matchManager.js"></script>

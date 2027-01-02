@@ -21,7 +21,6 @@
   Game.EconomyManager.init();
   Game.LogisticsManager.init();
   Game.BuildingManager.init();
-  if (Game.RallyCampManager) Game.RallyCampManager.init();
   Game.CombatManager.init();
   Game.SquadManager.init();
   Game.MatchManager.init();
@@ -68,7 +67,6 @@
       Game.LogisticsManager.update(simDt);
       Game.BuildingManager.update(simDt);
       Game.CombatManager.update(simDt);
-      if (Game.RallyCampManager) Game.RallyCampManager.update(simDt);
       Game.FogOfWar.update(simDt);
       Game.AIController.update(simDt);
       Game.HudController.tickLivePanel(simDt);

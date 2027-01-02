@@ -206,9 +206,6 @@
 
     // Thực hiện 1 phát bắn (hiệu ứng 3D + âm thanh + trừ máu + kích hoạt phản công)
     performAttack: function (attacker, target) {
-      if (Game.RallyCampManager && Game.RallyCampManager.onUnitCombatActivity) {
-        Game.RallyCampManager.onUnitCombatActivity(attacker);
-      }
       const dx = target.x - attacker.x;
       const dz = target.z - attacker.z;
       const animTmp = attacker.mesh.userData.anim || {};
@@ -400,9 +397,6 @@
 
     applyDamage: function (target, dmg) {
       if (!target || target.hp <= 0) return;
-      if (target.spec && target.spec.domain && Game.RallyCampManager && Game.RallyCampManager.onUnitCombatActivity) {
-        Game.RallyCampManager.onUnitCombatActivity(target);
-      }
       target.hp = Math.max(0, target.hp - dmg);
 
       if (target.hpBarFill) {
@@ -550,8 +544,9 @@
             const standDist = Math.max((target.radius || 8) + 12, Math.min(effRange * 0.78, dist * 0.75));
             const aimX = target.x + Math.cos(baseAngle + spreadOffset) * standDist;
             const aimZ = target.z + Math.sin(baseAngle + spreadOffset) * standDist;
-            const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, aimX, aimZ) ||
-                         Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, target.x, target.z);
+            const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(u) : u.spec.moveClass;
+            const path = Game.Navigation.findPath(navCls, u.x, u.z, aimX, aimZ) ||
+                         Game.Navigation.findPath(navCls, u.x, u.z, target.x, target.z);
             if (path) {
               u.path = path;
               u.moveTarget = path[0];

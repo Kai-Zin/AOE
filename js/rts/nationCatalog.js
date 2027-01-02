@@ -81,7 +81,6 @@
         airfieldMin: 8.5,
         factoryMin: 2.5,
         aaMin: 5.5,
-        campMin: 3.5,
         recruitWeights: {
           infantry: 2, recon: 2, tank: 2, amphibious: 2, aa_vehicle: 1,
           helicopter: 3, fighter_jet: 3, missile_launcher: 1
@@ -162,7 +161,6 @@
         airfieldMin: 12.5,
         factoryMin: 2.0,
         aaMin: 5.0,
-        campMin: 3.5,
         recruitWeights: {
           infantry: 2, recon: 1, tank: 4, amphibious: 2, aa_vehicle: 2,
           helicopter: 1, fighter_jet: 1, missile_launcher: 3
@@ -236,7 +234,6 @@
         airfieldMin: 10.5,
         factoryMin: 2.2,
         aaMin: 5.0,
-        campMin: 3.0,
         recruitWeights: {
           infantry: 3, recon: 1, tank: 3, amphibious: 2, aa_vehicle: 2,
           helicopter: 2, fighter_jet: 2, missile_launcher: 2
@@ -254,7 +251,7 @@
       pros: [
         "Bộ binh & Trinh sát hiệu quả cao (+16% HP, +16% sát thương, +12% tốc độ)",
         "Lợi thế chiến đấu trong rừng (+20% tốc độ, -18% sát thương nhận vào, +14% phục kích)",
-        "Chi phí duy trì thấp (-12% chi phí bộ binh/công trình/trại, +14% hiệu suất thu nhập nền)"
+        "Chi phí duy trì thấp (-12% chi phí bộ binh & công trình, +14% hiệu suất thu nhập nền)"
       ],
       cons: [
         "Đơn vị không quân & tên lửa chiến lược tốn kém hơn (+10% chi phí)",
@@ -323,7 +320,6 @@
         airfieldMin: 13.0,
         factoryMin: 3.0,
         aaMin: 4.5,
-        campMin: 2.8,
         recruitWeights: {
           infantry: 4, recon: 3, tank: 2, amphibious: 2, aa_vehicle: 2,
           helicopter: 1, fighter_jet: 1, missile_launcher: 1
@@ -405,7 +401,6 @@
         airfieldMin: 10.0,
         factoryMin: 2.5,
         aaMin: 3.2,
-        campMin: 3.5,
         recruitWeights: {
           infantry: 2, recon: 2, tank: 2, amphibious: 2, aa_vehicle: 4,
           helicopter: 2, fighter_jet: 2, missile_launcher: 1
@@ -548,7 +543,7 @@
     getAIProfile: function (faction) {
       const n = this.getFactionNation(faction || "enemy");
       return (n && n.aiProfile) || {
-        maxUnitsBonus: 0, airfieldMin: 11.0, factoryMin: 2.5, aaMin: 5.0, campMin: 3.5,
+        maxUnitsBonus: 0, airfieldMin: 11.0, factoryMin: 2.5, aaMin: 5.0,
         recruitWeights: { infantry: 2, recon: 1, tank: 2, amphibious: 1, aa_vehicle: 1, helicopter: 1, fighter_jet: 1, missile_launcher: 1 }
       };
     },

@@ -64,8 +64,12 @@
         Game.HudController.showToast(field.name + " đã cạn kiệt dầu!", true);
         return false;
       }
+      if (unit.assignedBuildingId && Game.BuildingManager && Game.BuildingManager.cancelEngineerBuildTask) {
+        Game.BuildingManager.cancelEngineerBuildTask(unit);
+      }
 
-      const path = Game.Navigation.findPath(unit.spec.moveClass, unit.x, unit.z, field.x, field.z);
+      const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(unit) : unit.spec.moveClass;
+      const path = Game.Navigation.findPath(navCls, unit.x, unit.z, field.x, field.z);
       if (!path) {
         unit.jobState = "blocked";
         unit.status = "Tuyến đường bị chặn";
@@ -103,7 +107,8 @@
       const hq = Game.MatchManager.playerHQ;
       if (!hq) return false;
 
-      const path = Game.Navigation.findPath(truck.spec.moveClass, truck.x, truck.z, field.x, field.z);
+      const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(truck) : truck.spec.moveClass;
+      const path = Game.Navigation.findPath(navCls, truck.x, truck.z, field.x, field.z);
       if (!path) {
         truck.jobState = "blocked";
         truck.status = "Tuyến đường bị chặn";
@@ -180,7 +185,8 @@
     sendUnitToHQ: function (unit, stateName, statusText) {
       const hq = Game.MatchManager.playerHQ;
       if (!hq) return false;
-      const path = Game.Navigation.findPath(unit.spec.moveClass, unit.x, unit.z, hq.x, hq.z);
+      const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(unit) : unit.spec.moveClass;
+      const path = Game.Navigation.findPath(navCls, unit.x, unit.z, hq.x, hq.z);
       if (!path) {
         unit.jobState = "blocked";
         unit.status = "Tuyến đường về căn cứ bị chặn";
@@ -195,7 +201,8 @@
     },
 
     sendUnitToField: function (unit, field, stateName, statusText) {
-      const path = Game.Navigation.findPath(unit.spec.moveClass, unit.x, unit.z, field.x, field.z);
+      const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(unit) : unit.spec.moveClass;
+      const path = Game.Navigation.findPath(navCls, unit.x, unit.z, field.x, field.z);
       if (!path) {
         unit.jobState = "blocked";
         unit.status = "Tuyến đường đến mỏ bị chặn";

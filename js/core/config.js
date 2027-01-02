@@ -8,7 +8,7 @@
     WORLD_SIZE: 2040,         // Địa hình bao quanh che kín mép khi zoom xa
     TERRAIN_SEGMENTS: 220,    // Giữ mượt FPS trên Chrome
     WATER_LEVEL: -1.35,
-    GRID_CELL: 12,
+    GRID_CELL: 6,
     CAMERA_FOV: 26,                  // Ống kính tele giả trực giao kiểu Defilade (giảm méo phối cảnh, cực sắc nét)
     CAMERA_PITCH: 44 * Math.PI / 180,// Góc nghiêng 44° phô bày chiều cao kiến trúc, tháp pháo & bóng đổ dài
     CAMERA_YAW: 35 * Math.PI / 180,  // Góc xoay chéo Isometric 35° chuẩn sa bàn chiến thuật
@@ -58,8 +58,8 @@
     // Cấu hình xây dựng căn cứ
     BUILDING: {
       CANCEL_REFUND_RATIO: 0.75,
-      MIN_BUILDING_SPACING: 7.0,
-      ENGINEER_BUILD_MARGIN: 10.5,
+      MIN_BUILDING_SPACING: 13.5,
+      ENGINEER_BUILD_MARGIN: 11.5,
       BUILD_EFFICIENCY_CURVE: [1.0, 1.55, 1.95, 2.25]
     },
 
@@ -68,23 +68,6 @@
       MAX_ENGINEERS: 5,
       MAX_OIL_TRUCKS: 2,
       MAX_SUPPLY_DEPOTS: 2
-    },
-
-    // Cấu hình Hệ thống Trại tập trung quân (G15)
-    RALLY_CAMP: {
-      HALF_W: 38,
-      HALF_D: 34,
-      GATE_HALF_W: 11,
-      GATE_OUTSIDE_Z: 42,
-      IDLE_RETURN_MIN_SEC: 180,  // 3 phút không giao tranh
-      IDLE_RETURN_MAX_SEC: 240,  // 4 phút không giao tranh
-      RETRY_COOLDOWN_SEC: 30,
-      CAPACITY: {
-        infantry: 8,
-        vehicle:  6,
-        air:      4,
-        special:  2
-      }
     }
   };
 

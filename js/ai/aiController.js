@@ -104,21 +104,15 @@
       }
     },
 
-    // Tìm vị trí xây dựng hợp lệ quanh Nhà chính địch (tuân thủ y hệt điều kiện đất phẳng & đường vào như người chơi)
+    // Tìm vị trí xây dựng hợp lệ quanh Nhà chính địch (tuân thủ y hệt điều kiện đất phẳng & khoảng cách như người chơi)
     findAIBuildSite: function (typeId, hq) {
-      const isCamp = typeId === "rally_camp";
-      const attempts = isCamp ? 75 : 45;
-      for (let attempt = 0; attempt < attempts; attempt++) {
+      for (let attempt = 0; attempt < 48; attempt++) {
         const angle = Math.random() * Math.PI * 2;
-        const dist = isCamp ? (68 + Math.random() * 115) : (48 + Math.random() * 82);
+        const dist = 48 + Math.random() * 88;
         const x = hq.x + Math.cos(angle) * dist;
         const z = hq.z + Math.sin(angle) * dist;
         const check = Game.BuildingManager.validateSite(typeId, x, z);
         if (check && check.ok) {
-          if (isCamp && Game.Navigation) {
-            const pCheck = Game.Navigation.findPath("infantry", hq.x, hq.z + hq.radius + 6, x, z + 42);
-            if (!pCheck) continue;
-          }
           return { x: x, z: z };
         }
       }
@@ -214,7 +208,6 @@
       // Lộ trình xây dựng mở khóa dần theo thời gian & đặc tính quốc gia của AI (G16)
       const prof = (Game.NationSystem && Game.NationSystem.getAIProfile) ? Game.NationSystem.getAIProfile("enemy") : {};
       const facMin = prof.factoryMin || 2.5;
-      const cmpMin = prof.campMin || 3.5;
       const aaMin  = prof.aaMin || 5.0;
       const airMin = prof.airfieldMin || 11.0;
 
@@ -225,16 +218,12 @@
         desiredType = "supply_depot";
       } else if (elapsedMin >= facMin && this.countBuildingType("factory") < 1) {
         desiredType = "factory";
-      } else if (elapsedMin >= cmpMin && this.countBuildingType("rally_camp") < 1) {
-        desiredType = "rally_camp";
       } else if (elapsedMin >= aaMin && this.countBuildingType("aa_center") < 1) {
         desiredType = "aa_center";
       } else if (elapsedMin >= 8.0 && this.countBuildingType("supply_depot") < 2) {
         desiredType = "supply_depot";
       } else if (elapsedMin >= airMin && this.countBuildingType("airfield") < 1) {
         desiredType = "airfield";
-      } else if (elapsedMin >= 14.0 && this.countBuildingType("rally_camp") < 2) {
-        desiredType = "rally_camp";
       } else if (elapsedMin >= 15.0 && this.countBuildingType("repair_bay") < 1) {
         desiredType = "repair_bay";
       } else if (elapsedMin >= 20.0 && this.countBuildingType("missile_center") < 1) {
@@ -319,7 +308,6 @@
           u.y = gy + 1.2;
           u.mesh.position.set(pPos.x, u.y, pPos.z);
           if (u.mesh && Game.FogOfWar) u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
-          if (Game.RallyCampManager && Game.RallyCampManager.onUnitRecruited) Game.RallyCampManager.onUnitRecruited(u);
         }
         return true;
       }
@@ -330,12 +318,13 @@
         const r = 32 + Math.random() * 30;
         const sx = hq.x + Math.cos(a) * r;
         const sz = hq.z + Math.sin(a) * r;
-        if (Game.Navigation.canMoveTo(spec.moveClass, sx, sz).ok) {
+        const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass({ typeId: pickId, spec: spec }) : spec.moveClass;
+        if (Game.Navigation.canMoveTo(navCls, sx, sz, false).ok &&
+            (!Game.Navigation.hasOpenExit || Game.Navigation.hasOpenExit(navCls, sx, sz, 10))) {
           this.spend(spec.cost);
           const u = Game.UnitManager.spawnUnit(pickId, sx, sz, "enemy", true);
-          if (u) {
-            if (u.mesh && Game.FogOfWar) u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
-            if (Game.RallyCampManager && Game.RallyCampManager.onUnitRecruited) Game.RallyCampManager.onUnitRecruited(u);
+          if (u && u.mesh && Game.FogOfWar) {
+            u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
           }
           return true;
         }
@@ -373,9 +362,9 @@
         const u = enemyUnits[i];
         const tx = target.x + (Math.random() - 0.5) * 20;
         const tz = target.z + (Math.random() - 0.5) * 20;
-        const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz);
+        const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(u) : u.spec.moveClass;
+        const path = Game.Navigation.findPath(navCls, u.x, u.z, tx, tz);
         if (path) {
-          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.path = path;
           u.moveTarget = path[0];
           u.attackTarget = target;
@@ -407,7 +396,6 @@
 
         if (u.spec.domain === "air") {
           if (u.airState !== "parked") continue;
-          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.missionCenter = { x: playerHQ.x, z: playerHQ.z };
           u.missionTimer = u.typeId === "fighter_jet" ? 16.0 : 20.0;
           u.airState = "taking_off";
@@ -415,9 +403,9 @@
           sent++;
           continue;
         }
-        const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz);
+        const navCls = Game.Navigation.getUnitNavClass ? Game.Navigation.getUnitNavClass(u) : u.spec.moveClass;
+        const path = Game.Navigation.findPath(navCls, u.x, u.z, tx, tz);
         if (path) {
-          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.path = path;
           u.moveTarget = path[0];
           u.attackTarget = playerHQ;
