@@ -45,6 +45,7 @@
       this.buildings = [];
       this.nextId = 1;
       this.cancelPlacement();
+      if (Game.RallyCampManager && Game.RallyCampManager.reset) Game.RallyCampManager.reset();
       if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
     },
 
@@ -149,8 +150,24 @@
       return { ok: true, current: current, max: max };
     },
 
+    getBuildingSpecFor: function (typeId, faction) {
+      const base = Game.getBuildingSpec(typeId);
+      if (!base) return null;
+      return (Game.NationSystem && Game.NationSystem.getModifiedBuildingSpec)
+        ? Game.NationSystem.getModifiedBuildingSpec(base, faction || "player")
+        : base;
+    },
+
+    getUnitSpecFor: function (unitTypeId, faction) {
+      const base = Game.getUnitSpec(unitTypeId);
+      if (!base) return null;
+      return (Game.NationSystem && Game.NationSystem.getModifiedUnitSpec)
+        ? Game.NationSystem.getModifiedUnitSpec(base, faction || "player")
+        : base;
+    },
+
     startPlacement: function (typeId) {
-      const spec = Game.getBuildingSpec(typeId);
+      const spec = this.getBuildingSpecFor(typeId, "player");
       if (!spec || !spec.buildable) return;
 
       const limitCheck = this.canBuildType(typeId, "player");
@@ -186,6 +203,24 @@
           child.receiveShadow = false;
         }
       });
+
+      // G15: Hiển thị rõ khung khuôn viên dự kiến (76m x 68m) & hướng cổng ra vào khi đặt Trại tập trung
+      if (typeId === "rally_camp") {
+        const frameEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(78, 0.8, 70));
+        const frameLine = new THREE.LineSegments(
+          frameEdges,
+          new THREE.LineBasicMaterial({ color: 0x52e078, transparent: true, opacity: 0.95 })
+        );
+        frameLine.position.y = 1.4;
+        frameLine.userData.isCampFootprint = true;
+        preview.add(frameLine);
+
+        // Mũi tên hướng Cổng chính phía Nam
+        const gateArrow = new THREE.Mesh(new THREE.ConeGeometry(4.2, 8.5, 4), this.ghostValidMat);
+        gateArrow.rotation.x = Math.PI / 2;
+        gateArrow.position.set(0, 1.5, 41.5);
+        preview.add(gateArrow);
+      }
 
       this.ghostGroup = preview;
       this.ghostGroup.visible = false;
@@ -286,11 +321,15 @@
         return { ok: false, reason: "Không thể xây dựng trên sông hoặc sát mép nước." };
       }
 
-      // Kiểm tra cao độ & độ dốc tại tâm + 8 điểm viền
+      // Kiểm tra cao độ & độ dốc tại tâm + các điểm viền (Trại tập trung lấy mẫu dày 16 điểm + 4 góc phân khu)
       const samples = [[x, z]];
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
+      const sampleCount = (typeId === "rally_camp") ? 16 : 8;
+      for (let i = 0; i < sampleCount; i++) {
+        const a = (i / sampleCount) * Math.PI * 2;
         samples.push([x + Math.cos(a) * r, z + Math.sin(a) * r]);
+      }
+      if (typeId === "rally_camp") {
+        samples.push([x - 22, z - 18], [x + 22, z - 18], [x - 22, z + 18], [x + 22, z + 18], [x, z + 41]);
       }
 
       let minH = Infinity;
@@ -309,7 +348,8 @@
         if (h < minH) minH = h;
         if (h > maxH) maxH = h;
       }
-      if (maxH - minH > 3.6) {
+      const maxHeightDiff = (typeId === "rally_camp") ? 4.4 : 3.6;
+      if (maxH - minH > maxHeightDiff) {
         return { ok: false, reason: "Mặt đất không đủ bằng phẳng." };
       }
 
@@ -356,6 +396,14 @@
         }
       }
 
+      // G15: Trại tập trung phải có lối vào hợp lệ phía Cổng Nam cho phương tiện & bộ binh
+      if (typeId === "rally_camp" && Game.Navigation) {
+        const gateCheck = Game.Navigation.canMoveTo("ground", x, z + 41, true);
+        if (!gateCheck.ok) {
+          return { ok: false, reason: "Cổng phía Nam của Trại không có đường tiếp cận hợp lệ (" + gateCheck.reason + ")" };
+        }
+      }
+
       return { ok: true };
     },
 
@@ -376,6 +424,9 @@
       const mat = check.ok ? this.ghostValidMat : this.ghostInvalidMat;
       this.ghostGroup.traverse(child => {
         if (child.isMesh) child.material = mat;
+        if (child.userData && child.userData.isCampFootprint && child.material && child.material.color) {
+          child.material.color.setHex(check.ok ? 0x52e078 : 0xe8564a);
+        }
       });
       if (Game.HudController && Game.HudController.updateMobilePlaceBar && Game.HudController.isMobileDevice && Game.HudController.isMobileDevice()) {
         const sp = Game.getBuildingSpec(this.placingTypeId);
@@ -387,7 +438,7 @@
     // Đặt công trình mới (tiêu tốn Tiền & Vật liệu, tạo công trường và điều Công binh thi công)
     confirmPlacement: function (x, z) {
       if (!this.placingTypeId) return null;
-      const spec = Game.getBuildingSpec(this.placingTypeId);
+      const spec = this.getBuildingSpecFor(this.placingTypeId, "player");
       if (!spec) return null;
 
       const limitCheck = this.canBuildType(this.placingTypeId, "player");
@@ -404,6 +455,15 @@
         Game.SoundManager.playError();
         Game.HudController.showToast(check.reason, true);
         return null;
+      }
+      if (this.placingTypeId === "rally_camp" && Game.MatchManager && Game.MatchManager.playerHQ && Game.Navigation) {
+        const hq = Game.MatchManager.playerHQ;
+        const accessPath = Game.Navigation.findPath("infantry", hq.x, hq.z + hq.radius + 6, x, z + 42);
+        if (!accessPath) {
+          Game.SoundManager.playError();
+          Game.HudController.showToast("Vị trí Trại tập trung không có đường tiếp cận hợp lệ từ căn cứ!", true);
+          return null;
+        }
       }
 
       if (!Game.EconomyManager.canAfford(spec.cost)) {
@@ -436,12 +496,14 @@
     },
 
     createBuildingInstance: function (typeId, x, z, faction) {
-      const spec = Game.getBuildingSpec(typeId);
+      const fac = faction || "player";
+      const spec = this.getBuildingSpecFor(typeId, fac);
       const y = Game.MapData.getTerrainHeight(x, z);
       const scene = Game.Engine.scene;
+      const nationId = (Game.NationSystem && Game.NationSystem.getFactionNationId) ? Game.NationSystem.getFactionNationId(fac) : "vietnam";
 
       // Mô hình công trình chính (ban đầu thu nhỏ theo chiều cao để nổi dần lên theo tiến độ)
-      const mesh = Game.ModelFactory.createBuildingModel(typeId, faction);
+      const mesh = Game.ModelFactory.createBuildingModel(typeId, fac, nationId);
       mesh.position.set(x, y, z);
       mesh.scale.set(1, 0.12, 1);
       scene.add(mesh);
@@ -451,13 +513,22 @@
       scaffoldMesh.position.set(x, y, z);
       scene.add(scaffoldMesh);
 
-      // Vòng chọn công trình
-      const selRing = new THREE.Mesh(
-        new THREE.RingGeometry(spec.radius * 0.96, spec.radius * 1.12, 32),
-        new THREE.MeshBasicMaterial({ color: 0x8cd973, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
-      );
-      selRing.rotation.x = -Math.PI / 2;
-      selRing.position.set(x, y + 0.35, z);
+      // Vòng/Khung chọn công trình (Trại tập trung dùng khung chữ nhật bao sát khuôn viên 78m x 70m)
+      let selRing;
+      if (typeId === "rally_camp") {
+        selRing = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(79, 0.4, 71)),
+          new THREE.LineBasicMaterial({ color: 0x92f07a, transparent: true, opacity: 0.92 })
+        );
+        selRing.position.set(x, y + 1.25, z);
+      } else {
+        selRing = new THREE.Mesh(
+          new THREE.RingGeometry(spec.radius * 0.96, spec.radius * 1.12, 32),
+          new THREE.MeshBasicMaterial({ color: 0x8cd973, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false })
+        );
+        selRing.rotation.x = -Math.PI / 2;
+        selRing.position.set(x, y + 0.35, z);
+      }
       selRing.visible = false;
       scene.add(selRing);
 
@@ -465,7 +536,8 @@
         id: "bld_" + (this.nextId++),
         typeId: typeId,
         name: spec.name,
-        faction: faction || "player",
+        faction: fac,
+        nationId: nationId,
         spec: spec,
         x: x,
         y: y,
@@ -486,6 +558,10 @@
         selRing: selRing
       };
 
+      if (typeId === "rally_camp" && Game.RallyCampManager && Game.RallyCampManager.initCampBuilding) {
+        Game.RallyCampManager.initCampBuilding(b, null);
+      }
+
       this.buildings.push(b);
       if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
       return b;
@@ -501,6 +577,10 @@
     findBuildingAt: function (x, z) {
       for (let i = 0; i < this.buildings.length; i++) {
         const b = this.buildings[i];
+        if (b.typeId === "rally_camp") {
+          if (Math.abs(x - b.x) <= 40.5 && Math.abs(z - b.z) <= 36.5) return b;
+          continue;
+        }
         if (Math.hypot(x - b.x, z - b.z) <= b.radius + 3.5) {
           return b;
         }
@@ -626,6 +706,9 @@
 
       const idx = this.buildings.indexOf(building);
       if (idx !== -1) this.buildings.splice(idx, 1);
+      if (building.typeId === "rally_camp" && Game.RallyCampManager && Game.RallyCampManager.onCampRemoved) {
+        Game.RallyCampManager.onCampRemoved(building);
+      }
       if (wasPlayerBonus && Game.EconomyManager) {
         Game.EconomyManager.recalcCaps();
         Game.EconomyManager.recalcIncome();
@@ -737,7 +820,7 @@
         return false;
       }
 
-      const unitSpec = Game.getUnitSpec(unitTypeId);
+      const unitSpec = this.getUnitSpecFor(unitTypeId, structure.faction || "player");
       if (!unitSpec) return false;
 
       const facRecruit = structure.faction || "player";
@@ -867,8 +950,14 @@
           }
         }
         if (spawned) {
+          const rallied = (Game.RallyCampManager && Game.RallyCampManager.onUnitRecruited)
+            ? Game.RallyCampManager.onUnitRecruited(spawned)
+            : false;
           if (Game.SoundManager.playRecruitReady) Game.SoundManager.playRecruitReady(); else Game.SoundManager.playPlace(spawned.spec.cat);
-          Game.HudController.showToast("Tuyển quân hoàn tất: " + spawned.spec.name + "!", false);
+          Game.HudController.showToast(
+            "Tuyển quân hoàn tất: " + spawned.spec.name + (rallied ? " — Đang về Trại tập trung!" : "!"),
+            false
+          );
         }
         if (structure.queue.length > 0) {
           structure.trainTimer = structure.queue[0].totalTime;
@@ -964,6 +1053,7 @@
           b.hp = b.maxHp;
           b.mesh.scale.set(1, 1, 1);
           if (b.scaffoldMesh) b.scaffoldMesh.visible = false;
+          if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
 
           // Áp dụng tăng sức chứa kho & thu nhập động (chỉ tính cho công trình phe người chơi, không bao giờ cộng trùng)
           if (b.faction === "player" && Game.EconomyManager) {

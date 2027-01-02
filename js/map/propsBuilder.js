@@ -36,10 +36,14 @@
 
       try {
         this.buildBridges();
-        if (Game.SimState && Game.SimState.mapId === "desert_front") {
+        const curMap = (Game.SimState && Game.SimState.mapId) || "desert_front";
+        if (curMap === "desert_front") {
           this.buildDesertSettlements();
           this.buildBattlefieldRuinsAndWrecks();
           this.buildDesertPalmsAndRocks();
+        } else if (curMap === "frozen_front") {
+          this.buildFrozenSettlementsAndTrenches();
+          this.buildFrozenForestAndRocks();
         } else {
           this.buildBuildings();
           this.buildBattlefieldRuinsAndWrecks();
@@ -161,8 +165,13 @@
         dish.rotation.x = 0.65;
         g.add(dishStem, dish);
 
+        // Bảng màu bạt che sân trong & thảm vắt tường kiểu thị trấn sa mạc Defilade
+        const tarpPalette = [M.canopyFabric, M.canopyBlue, M.canopyOchre, M.canopyCrimson, M.canopyOlive];
+        const primaryTarp = tarpPalette[(variant * 2 + archetype) % tarpPalette.length];
+        const accentTarp  = tarpPalette[(variant * 2 + archetype + 2) % tarpPalette.length];
+
         if (archetype === 1) {
-          // Kiểu 2: Nhà 2 tầng có ban công + cầu thang ngoài lên sân thượng
+          // Kiểu 2: Nhà 2 tầng có ban công + mái bạt che nắng sân thượng + cầu thang ngoài
           const balcony = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.28, 1.4), trimMat);
           balcony.position.set(0.4, 3.35, -0.55 + bodyD / 2 + 0.65);
           balcony.castShadow = true;
@@ -170,22 +179,42 @@
           balRail.position.set(0.4, 3.82, -0.55 + bodyD / 2 + 1.28);
           g.add(balcony, balRail);
 
+          // Bạt màu căng che sân thượng góc nhìn từ trên cao cực nổi bật
+          const roofTarp = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.62, 0.10, bodyD * 0.56), primaryTarp);
+          roofTarp.position.set(0.65, hMain + 1.95, -0.15);
+          roofTarp.rotation.x = 0.10;
+          roofTarp.castShadow = true;
+          g.add(roofTarp);
+          [[0.65 - bodyW * 0.28, -0.15 - bodyD * 0.24], [0.65 + bodyW * 0.28, -0.15 - bodyD * 0.24],
+           [0.65 - bodyW * 0.28, -0.15 + bodyD * 0.24], [0.65 + bodyW * 0.28, -0.15 + bodyD * 0.24]].forEach(pt => {
+            const pPole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.95, 5), M.woodDark);
+            pPole.position.set(pt[0], hMain + 0.98, pt[1]);
+            g.add(pPole);
+          });
+
           const stair = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.35, 4.2), trimMat);
           stair.position.set(bodyW * 0.5 + 0.15, 1.8, -0.4);
           stair.rotation.x = -0.58;
           stair.castShadow = true;
           g.add(stair);
         } else if (archetype === 2) {
-          // Kiểu 3: Tiệm chợ / kho nhỏ có mái hiên vải màu đất nung + thùng hàng & phuy dầu
-          const awning = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.92, 0.12, 2.2), variant === 1 ? M.canopyBlue : M.canopyFabric);
-          awning.position.set(-0.45, 2.65, -0.55 + bodyD / 2 + 1.05);
-          awning.rotation.x = 0.22;
+          // Kiểu 3: Tiệm chợ / kho sân trong với 2 tấm bạt màu sặc sỡ căng chéo + thùng hàng & phuy dầu
+          const awning = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.96, 0.12, 2.55), primaryTarp);
+          awning.position.set(-0.45, 2.75, -0.55 + bodyD / 2 + 1.25);
+          awning.rotation.x = 0.20;
           awning.castShadow = true;
           g.add(awning);
 
-          [-2.2, 1.4].forEach(px => {
-            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), M.woodDark);
-            pole.position.set(px, 1.2, -0.55 + bodyD / 2 + 1.95);
+          // Bạt phụ căng ngang góc sân trong
+          const sideTarp = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.10, 2.85), accentTarp);
+          sideTarp.position.set(hw - 1.45, 2.42, 0.85);
+          sideTarp.rotation.z = -0.16;
+          sideTarp.castShadow = true;
+          g.add(sideTarp);
+
+          [-2.4, 1.5].forEach(px => {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.48, 6), M.woodDark);
+            pole.position.set(px, 1.24, -0.55 + bodyD / 2 + 2.25);
             g.add(pole);
           });
 
@@ -197,13 +226,30 @@
           drum.castShadow = true;
           g.add(crate, drum);
         } else {
-          // Kiểu 1: Nhà đất sân trong có mái che gỗ & cửa vòm
-          const shade = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 1.8), M.woodFence);
-          shade.position.set(-0.45, 2.6, -0.55 + bodyD / 2 + 0.85);
-          shade.rotation.x = 0.12;
+          // Kiểu 1: Nhà đất sân trong có bạt che nắng màu + thảm phơi trên bờ tường mái + thang gỗ
+          const shade = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 2.3), primaryTarp);
+          shade.position.set(-0.35, 2.68, -0.55 + bodyD / 2 + 1.15);
+          shade.rotation.x = 0.16;
           shade.castShadow = true;
           g.add(shade);
+
+          [-1.8, 1.1].forEach(px => {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.45, 6), M.woodDark);
+            pole.position.set(px, 1.22, -0.55 + bodyD / 2 + 2.15);
+            g.add(pole);
+          });
+
+          // Thảm màu vắt qua bờ tường sân thượng
+          const rug = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.85, 0.14), accentTarp);
+          rug.position.set(1.1, hMain + 0.18, -0.55 + bodyD / 2 + 0.16);
+          g.add(rug);
         }
+
+        // Thang gỗ dựa tường & chum/thùng trong sân trong
+        const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.55, hMain * 0.92, 0.12), M.woodDark);
+        ladder.position.set(-0.45 + bodyW / 2 + 0.24, hMain * 0.46, -0.8);
+        ladder.rotation.z = -0.22;
+        g.add(ladder);
 
         // Cửa gỗ & cửa sổ sâu chống nắng
         const door = new THREE.Mesh(new THREE.BoxGeometry(1.28, 2.25, 0.22), M.woodDark);
@@ -222,6 +268,7 @@
         });
       }
 
+      this.addGroundContactAO(g, hw * 2.38, hd * 2.38);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Khu dân cư sa mạc" });
     },
@@ -256,6 +303,7 @@
       });
 
       g.add(frontWall, sideL, sideR, roof);
+      this.addGroundContactAO(g, 6.2, 4.8);
       scene.add(g);
     },
 
@@ -340,6 +388,7 @@
         g.add(sb, drum);
       }
 
+      this.addGroundContactAO(g, hw * 2.36, hd * 2.36);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Nhà bỏ hoang sa mạc" });
     },
@@ -574,6 +623,11 @@
       return tex;
     },
 
+    addGroundContactAO: function (group, w, d) {
+      if (!Game.ModelFactory || !Game.ModelFactory.addContactShadow) return;
+      Game.ModelFactory.addContactShadow(group, w, d, 0.08);
+    },
+
     initMaterials: function () {
       const plasterBump = this.createArchBumpTexture(false);
       const brickBump = this.createArchBumpTexture(true);
@@ -587,8 +641,18 @@
         sandWall2:    new THREE.MeshStandardMaterial({ color: 0xb38d5e, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.95, metalness: 0.02 }),
         sandTrim:     new THREE.MeshStandardMaterial({ color: 0x94764f, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.95, metalness: 0.02 }),
         sandbag:      new THREE.MeshStandardMaterial({ color: 0x9c8964, bumpMap: plasterBump, bumpScale: 0.22, roughness: 0.96, metalness: 0.01 }),
-        canopyFabric: new THREE.MeshStandardMaterial({ color: 0x8f4a32, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }),
-        canopyBlue:   new THREE.MeshStandardMaterial({ color: 0x3b596b, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyFabric:  new THREE.MeshStandardMaterial({ color: 0xb8562e, roughness: 0.90, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyBlue:    new THREE.MeshStandardMaterial({ color: 0x2e6487, roughness: 0.90, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyOchre:   new THREE.MeshStandardMaterial({ color: 0xc99c3c, roughness: 0.91, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyCrimson: new THREE.MeshStandardMaterial({ color: 0x91352d, roughness: 0.91, metalness: 0.01, side: THREE.DoubleSide }),
+        canopyOlive:   new THREE.MeshStandardMaterial({ color: 0x647044, roughness: 0.92, metalness: 0.01, side: THREE.DoubleSide }),
+        snowCap:       new THREE.MeshStandardMaterial({ color: 0xe6edf4, bumpMap: plasterBump, bumpScale: 0.14, roughness: 0.88, metalness: 0.03 }),
+        winterTimber:  new THREE.MeshStandardMaterial({ color: 0x4b3b2d, bumpMap: brickBump, bumpScale: 0.16, roughness: 0.94, metalness: 0.02 }),
+        winterConcrete:new THREE.MeshStandardMaterial({ color: 0x6b747d, bumpMap: plasterBump, bumpScale: 0.18, roughness: 0.94, metalness: 0.03 }),
+        trenchEarth:   new THREE.MeshStandardMaterial({ color: 0x473f38, bumpMap: plasterBump, bumpScale: 0.24, roughness: 0.97, metalness: 0.02 }),
+        trenchTimber:  new THREE.MeshStandardMaterial({ color: 0x5c4835, roughness: 0.95, metalness: 0.01 }),
+        warmWindow:    new THREE.MeshStandardMaterial({ color: 0xebc26b, emissive: 0x7a5116, roughness: 0.25, metalness: 0.15 }),
+        barbedSteel:   new THREE.MeshStandardMaterial({ color: 0x353b40, roughness: 0.62, metalness: 0.62 }),
         asphalt:      new THREE.MeshStandardMaterial({ color: 0x2f3131, bumpMap: plasterBump, bumpScale: 0.12, roughness: 0.96, metalness: 0.03 }),
         yardPaving:   new THREE.MeshStandardMaterial({ color: 0x525048, bumpMap: brickBump, bumpScale: 0.14, roughness: 0.95, metalness: 0.02 }),
         roofTile:     new THREE.MeshStandardMaterial({ color: 0x4e3328, bumpMap: brickBump, bumpScale: 0.20, roughness: 0.88, metalness: 0.04 }),
@@ -882,6 +946,7 @@
         g.add(glassB);
       });
 
+      this.addGroundContactAO(g, 11.2, 10.4);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Nhà dân sự" });
     },
@@ -941,6 +1006,7 @@
         });
       });
 
+      this.addGroundContactAO(g, 13.0, 11.2);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Tòa nhà 2 tầng" });
     },
@@ -1002,6 +1068,7 @@
       crate2.castShadow = true;
       g.add(crate2);
 
+      this.addGroundContactAO(g, 15.6, 11.4);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Nhà kho hậu cần" });
     },
@@ -1087,6 +1154,7 @@
       pole.castShadow = true;
       g.add(pole);
 
+      this.addGroundContactAO(g, 7.6, 6.8);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Trạm kiểm soát" });
     },
@@ -1153,6 +1221,7 @@
         g.add(chunk);
       }
 
+      this.addGroundContactAO(g, 9.8, 8.6);
       scene.add(g);
       Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Công trình đổ nát" });
     },
@@ -1305,6 +1374,389 @@
       this.createSandbagBunker(198, -68, 2.9);
       this.createSandbagBunker(-242, 45, 0.25);
       this.createSandbagBunker(-278, -66, -2.9);
+    },
+
+    // ==================== G14: CÔNG TRÌNH, CHIẾN HÀO & RỪNG THÔNG TUYẾT CHO BẢN ĐỒ MẶT TRẬN TUYẾT ====================
+
+    // Đoạn chiến hào mùa đông 3D: vách gỗ gia cố, bờ đất tuyết chắn đạn, bao cát, sàn gỗ & cọc chống tăng "nhím Séc"
+    createTrenchSegment: function (x, z, rotY, length) {
+      const MapData = Game.MapData;
+      const len = length || 20;
+      const h = MapData.getTerrainHeight(x, z);
+      if (h < Game.CONFIG.WATER_LEVEL + 1.5 || h > 11.5) return;
+      if (MapData.isOnBridge(x, z) || MapData.getRoadDistance(x, z) < 11.5) return;
+      if (Math.abs(z - MapData.getRiverCenterZ(x)) < MapData.getRiverHalfWidth(x) + 14) return;
+
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+      const g = new THREE.Group();
+      g.position.set(x, h, z);
+      g.rotation.y = rotY;
+
+      // Rãnh bùn đất tối giữa lòng chiến hào + ván gỗ lót chân (duckboards)
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 2.5), M.trenchEarth);
+      floor.position.set(0, 0.08, 0);
+      floor.receiveShadow = true;
+      g.add(floor);
+
+      const plankCount = Math.floor(len / 2.2);
+      for (let i = 0; i < plankCount; i++) {
+        const px = -len / 2 + 1.1 + i * 2.2;
+        const duck = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 1.35), M.trenchTimber);
+        duck.position.set(px, 0.22, 0);
+        g.add(duck);
+      }
+
+      // 2 bờ đất đắp hai bên chiến hào có vách gỗ chèn bên trong & tuyết đọng bên ngoài
+      [-1.75, 1.75].forEach((bz, sideIdx) => {
+        const berm = new THREE.Mesh(new THREE.BoxGeometry(len + 1.0, 1.15, 1.45), M.trenchEarth);
+        berm.position.set(0, 0.56, bz);
+        berm.castShadow = true; berm.receiveShadow = true;
+        const snowTop = new THREE.Mesh(new THREE.BoxGeometry(len + 0.6, 0.24, 1.25), M.snowCap);
+        snowTop.position.set(0, 1.20, bz + (sideIdx === 0 ? -0.08 : 0.08));
+        snowTop.receiveShadow = true;
+        const revet = new THREE.Mesh(new THREE.BoxGeometry(len, 1.05, 0.16), M.trenchTimber);
+        revet.position.set(0, 0.54, bz > 0 ? 1.06 : -1.06);
+        g.add(berm, snowTop, revet);
+      });
+
+      // Các ụ bao cát hỏa điểm dọc mép trước chiến hào
+      for (let sx = -len * 0.36; sx <= len * 0.36; sx += 5.4) {
+        const sb = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.72, 0.85), M.sandbag);
+        sb.position.set(sx, 1.38, 1.55);
+        sb.castShadow = true;
+        g.add(sb);
+      }
+
+      // Hàng chướng ngại vật chống tăng chữ X ("Nhím Séc") phía trước chiến hào
+      for (let hx = -len * 0.38; hx <= len * 0.38; hx += 6.2) {
+        const hh = new THREE.Group();
+        hh.position.set(hx, 0.68, 4.1);
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 0.18), M.barbedSteel);
+        b1.rotation.set(0.62, 0, 0.62);
+        const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 0.18), M.barbedSteel);
+        b2.rotation.set(-0.62, 0, 0.62);
+        const b3 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.85, 0.18), M.barbedSteel);
+        b3.rotation.set(0, 0.62, -0.62);
+        hh.add(b1, b2, b3);
+        hh.traverse(c => { if (c.isMesh) c.castShadow = true; });
+        g.add(hh);
+      }
+
+      this.addGroundContactAO(g, len + 3.0, 7.6);
+      scene.add(g);
+    },
+
+    // Lô cốt bê tông cốt thép phủ tuyết canh giữ đầu cầu & tuyến chiến hào
+    createWinterBunker: function (x, z, rotY) {
+      const hw = 4.0, hd = 3.6;
+      const site = this.findValidBuildingSite(x, z, hw, hd);
+      if (!site) return;
+
+      const elev = this.getFootprintElevations(site.x, site.z, hw, hd);
+      const baseDepth = Math.max(1.3, (elev.maxH - elev.minH) + 1.0);
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+
+      const g = new THREE.Group();
+      g.position.set(site.x, elev.maxH, site.z);
+      g.rotation.y = rotY;
+
+      const found = new THREE.Mesh(new THREE.BoxGeometry(7.6, baseDepth, 6.8), M.winterConcrete);
+      found.position.y = -baseDepth / 2 + 0.06;
+      found.receiveShadow = true;
+      g.add(found);
+
+      // Thân boong-ke bát giác kiên cố + khe châu mai tối
+      const pillbox = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 2.7, 8), M.winterConcrete);
+      pillbox.position.y = 1.4;
+      pillbox.castShadow = true; pillbox.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.CylinderGeometry(3.55, 3.45, 0.65, 8), M.snowCap);
+      roof.position.y = 2.95;
+      roof.castShadow = true; roof.receiveShadow = true;
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.55, 0.45), M.metalDark);
+      slit.position.set(0, 1.85, 3.22);
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.1, 8), M.metalDark);
+      vent.position.set(-0.9, 3.5, -0.6);
+      g.add(pillbox, roof, slit, vent);
+
+      // Vòng bao cát che chân lô cốt
+      [-2.1, 2.1].forEach(sx => {
+        const sb = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.95, 0.9), M.sandbag);
+        sb.position.set(sx, 0.48, 3.35);
+        sb.castShadow = true;
+        g.add(sb);
+      });
+
+      this.addGroundContactAO(g, 9.6, 8.8);
+      scene.add(g);
+      Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Lô cốt mùa đông" });
+    },
+
+    // Nhà gỗ vùng tuyết mái dốc phủ tuyết dày + cửa sổ ánh vàng ấm áp
+    createWinterCabin: function (x, z, rotY, variant) {
+      const hw = 4.6, hd = 4.2;
+      const site = this.findValidBuildingSite(x, z, hw, hd);
+      if (!site) return;
+
+      const elev = this.getFootprintElevations(site.x, site.z, hw, hd);
+      const baseDepth = Math.max(1.3, (elev.maxH - elev.minH) + 1.1);
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+
+      const g = new THREE.Group();
+      g.position.set(site.x, elev.maxH, site.z);
+      g.rotation.y = rotY;
+
+      const found = new THREE.Mesh(new THREE.BoxGeometry(8.6, baseDepth, 7.6), M.concreteBase);
+      found.position.y = -baseDepth / 2 + 0.06;
+      found.receiveShadow = true;
+      g.add(found);
+
+      const wallMat = variant === 1 ? M.winterConcrete : M.winterTimber;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.3, 5.0), wallMat);
+      body.position.set(0, 1.7, 0);
+      body.castShadow = true; body.receiveShadow = true;
+      g.add(body);
+
+      // Mái chữ A dốc phủ tuyết trắng dày (nhận nắng & đổ bóng cực rõ)
+      const roofGeo = new THREE.ConeGeometry(4.8, 2.7, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      const roofBase = new THREE.Mesh(roofGeo, M.roofSlate);
+      roofBase.scale.set(1.18, 1.0, 0.96);
+      roofBase.position.set(0, 4.55, 0);
+      roofBase.castShadow = true;
+      const roofSnow = new THREE.Mesh(roofGeo, M.snowCap);
+      roofSnow.scale.set(1.22, 0.96, 1.0);
+      roofSnow.position.set(0, 4.76, 0);
+      roofSnow.castShadow = true; roofSnow.receiveShadow = true;
+      g.add(roofBase, roofSnow);
+
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.1, 0.75), M.concreteBase);
+      chimney.position.set(1.85, 5.1, -0.9);
+      chimney.castShadow = true;
+      g.add(chimney);
+
+      // Cửa gỗ & 2 cửa sổ ánh vàng ấm tạo điểm nhấn giữa nền tuyết lạnh
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.05, 0.2), M.woodDark);
+      door.position.set(0, 1.05, 2.52);
+      g.add(door);
+      [-1.9, 1.9].forEach(wx => {
+        const wF = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.95, 0.18), M.warmWindow);
+        wF.position.set(wx, 1.85, 2.52);
+        const wB = wF.clone(); wB.position.z = -2.52;
+        g.add(wF, wB);
+      });
+
+      this.addGroundContactAO(g, 11.2, 10.2);
+      scene.add(g);
+      Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Nhà gỗ vùng tuyết" });
+    },
+
+    // Kho tiếp vận mùa đông mái vòm phủ tuyết trắng
+    createWinterWarehouse: function (x, z, rotY) {
+      const hw = 6.6, hd = 4.6;
+      const site = this.findValidBuildingSite(x, z, hw, hd);
+      if (!site) return;
+
+      const elev = this.getFootprintElevations(site.x, site.z, hw, hd);
+      const baseDepth = Math.max(1.4, (elev.maxH - elev.minH) + 1.1);
+      const M = this.materials;
+      const scene = Game.Engine.scene;
+
+      const g = new THREE.Group();
+      g.position.set(site.x, elev.maxH, site.z);
+      g.rotation.y = rotY;
+
+      const found = new THREE.Mesh(new THREE.BoxGeometry(13.0, baseDepth, 9.0), M.winterConcrete);
+      found.position.y = -baseDepth / 2 + 0.06;
+      found.receiveShadow = true;
+      g.add(found);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(11.0, 4.1, 6.4), M.winterConcrete);
+      body.position.set(0, 2.2, -0.2);
+      body.castShadow = true; body.receiveShadow = true;
+      const snowRoof = new THREE.Mesh(new THREE.CylinderGeometry(3.55, 3.55, 11.5, 12, 1, false, 0, Math.PI), M.snowCap);
+      snowRoof.rotation.z = Math.PI / 2;
+      snowRoof.scale.set(0.46, 1, 1);
+      snowRoof.position.set(0, 4.35, -0.2);
+      snowRoof.castShadow = true; snowRoof.receiveShadow = true;
+      g.add(body, snowRoof);
+
+      [-2.8, 2.8].forEach(dx => {
+        const gate = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.9, 0.2), M.metalDark);
+        gate.position.set(dx, 1.65, 3.02);
+        g.add(gate);
+      });
+
+      this.addGroundContactAO(g, 15.6, 11.4);
+      scene.add(g);
+      Game.MapData.OBSTACLES.push({ x: site.x, z: site.z, hw: hw, hd: hd, label: "Kho hậu cần mùa đông" });
+    },
+
+    buildFrozenSettlementsAndTrenches: function () {
+      const MapData = Game.MapData;
+      const bridges = MapData.BRIDGES;
+
+      // 1. Hệ thống chiến hào phòng thủ zigzag & lô cốt dọc 2 bờ sông băng (né sạch mặt cầu và trục đường!)
+      const trenchXSlots = [-455, -270, -75, 105, 305, 480];
+      trenchXSlots.forEach((tx, idx) => {
+        const rz = MapData.getRiverCenterZ(tx);
+        const angleSlope = -0.32 + ((idx % 2 === 0) ? 0.14 : -0.14);
+        // Tuyến chiến hào bờ Nam (phe ta) & bờ Bắc (phe địch)
+        this.createTrenchSegment(tx, rz + 62, angleSlope, 22);
+        this.createTrenchSegment(tx, rz - 62, angleSlope + Math.PI, 22);
+        // Tuyến chiến hào dự bị sâu hơn gần đường tiếp vận
+        if (idx % 2 === 1) {
+          this.createTrenchSegment(tx + 26, rz + 120, angleSlope - 0.12, 18);
+          this.createTrenchSegment(tx - 26, rz - 120, angleSlope + Math.PI + 0.12, 18);
+        }
+      });
+
+      // 2. Lô cốt bê tông tuyết canh giữ cả 3 cây cầu chiến lược (Tây, Trung Tâm, Đông)
+      bridges.forEach(b => {
+        this.createWinterBunker(b.x - 24, b.z + 44, 0.25);
+        this.createWinterBunker(b.x + 24, b.z - 44, Math.PI - 0.25);
+        this.createSandbagBunker(b.x + 22, b.z + 40, -0.2);
+        this.createSandbagBunker(b.x - 22, b.z - 40, Math.PI + 0.2);
+      });
+
+      // 3. Làng gỗ mùa đông & cụm kho quân sự tại 4 cứ điểm quanh chiến trường
+      // Cứ điểm Tây Nam (gần hành lang cầu Tây)
+      this.createWinterWarehouse(-425, 165, 0.10);
+      this.createWinterCabin(-395, 198, 0.35, 0);
+      this.createWinterCabin(-448, 212, -0.25, 1);
+      this.createWinterCabin(-315, 220, 1.45, 0);
+
+      // Cứ điểm Trung Tâm Bắc (gần cầu Trung Tâm)
+      this.createWinterWarehouse(-45, -180, 0.08);
+      this.createWinterCabin(72, -165, -0.22, 1);
+      this.createWinterCabin(92, -195, 0.40, 0);
+      this.createWinterCabin(-78, -210, 2.85, 0);
+
+      // Cứ điểm Trung Tâm Nam
+      this.createWinterCabin(-55, 245, 0.2, 0);
+      this.createWinterCabin(82, 265, -0.35, 1);
+      this.createWinterWarehouse(110, 228, 1.55);
+
+      // Cứ điểm Đông Bắc (gần hành lang cầu Đông)
+      this.createWinterWarehouse(430, -145, 0.05);
+      this.createWinterCabin(455, -110, -0.3, 0);
+      this.createWinterCabin(325, -135, 0.5, 1);
+      this.createWinterCabin(445, -185, 2.9, 0);
+
+      // Các xác xe tăng cháy xém rải rác tại vùng giao tranh trung tâm (tăng không khí mặt trận)
+      this.createWreckedVehicle(-42, 92, 0.72);
+      this.createWreckedVehicle(68, -64, -1.1);
+      this.createWreckedVehicle(-312, -88, 1.4);
+      this.createWreckedVehicle(336, 185, -0.65);
+    },
+
+    // Rừng thông Bắc Âu phủ tuyết trắng + tảng đá băng phiến (InstancedMesh, siêu nhẹ FPS)
+    buildFrozenForestAndRocks: function () {
+      const CONFIG = Game.CONFIG;
+      const MapData = Game.MapData;
+      const rng = Game.MathUtils.rng;
+      const valueNoise = Game.MathUtils.valueNoise;
+      const scene = Game.Engine.scene;
+
+      const pineList = [];
+      const rockList = [];
+
+      for (let i = 0; i < 2400; i++) {
+        const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
+        const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
+        const h = MapData.getTerrainHeight(x, z);
+
+        if (h < CONFIG.WATER_LEVEL + 1.2 || h > 20.0) continue;
+        if (MapData.getRoadDistance(x, z) < 9.0 || MapData.isOnBridge(x, z)) continue;
+        if (Math.abs(z - MapData.getRiverCenterZ(x)) < MapData.getRiverHalfWidth(x) + 12) continue;
+
+        const pd = MapData.ZONES.playerDeploy;
+        if (Math.abs(x - pd.x) < pd.w / 2 + 12 && Math.abs(z - pd.z) < pd.h / 2 + 12) continue;
+        const ed = MapData.ZONES.enemyDeploy;
+        if (Math.abs(x - ed.x) < ed.w / 2 + 12 && Math.abs(z - ed.z) < ed.h / 2 + 12) continue;
+
+        let blocked = false;
+        for (let j = 0; j < MapData.OBSTACLES.length; j++) {
+          const ob = MapData.OBSTACLES[j];
+          if (Math.abs(x - ob.x) < ob.hw + 6.0 && Math.abs(z - ob.z) < ob.hd + 6.0) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        if (MapData.getTerrainSlope(x, z) > 0.48) continue;
+
+        const density = valueNoise(x * 0.011 - 6.3, z * 0.011 + 8.9);
+        if (density < 0.46 && Math.abs(x) < 420 && Math.abs(z) < 420) continue;
+
+        pineList.push({ x: x, y: h - 0.16, z: z, scale: 0.90 + rng() * 0.78, rotY: rng() * Math.PI * 2 });
+        if (Math.abs(x) < 680 && Math.abs(z) < 680) {
+          MapData.FOREST_POINTS.push({ x: x, z: z });
+        }
+      }
+
+      for (let i = 0; i < 600; i++) {
+        const x = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
+        const z = (rng() - 0.5) * (CONFIG.WORLD_SIZE - 60);
+        const h = MapData.getTerrainHeight(x, z);
+        if (MapData.getRoadDistance(x, z) < 8.0 || MapData.isOnBridge(x, z)) continue;
+        if (h < CONFIG.WATER_LEVEL + 0.2) continue;
+        const slope = MapData.getTerrainSlope(x, z);
+        if (slope < 0.18 && h < 8.5 && rng() > 0.25) continue;
+        rockList.push({ x: x, y: h - 0.3, z: z, sx: 1.3 + rng() * 3.4, sy: 0.9 + rng() * 2.5, sz: 1.3 + rng() * 3.2, rotY: rng() * Math.PI * 2 });
+      }
+
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x362b22, roughness: 0.96 });
+      const spruceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93 });
+      const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xe8eff5, roughness: 0.88 });
+
+      const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.20, 0.36, 2.7, 6), trunkMat, pineList.length);
+      const tier1Mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(2.15, 4.2, 7), spruceMat, pineList.length);
+      const snowCapMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(1.62, 3.2, 7), snowPineMat, pineList.length);
+
+      trunkMesh.castShadow = true;
+      tier1Mesh.castShadow = true; tier1Mesh.receiveShadow = true;
+      snowCapMesh.castShadow = true; snowCapMesh.receiveShadow = true;
+
+      const sprucePalette = [0x1c2f28, 0x22382f, 0x182922, 0x273f36];
+      pineList.forEach((t, idx) => {
+        dummy.position.set(t.x, t.y + 1.2 * t.scale, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.setScalar(t.scale);
+        dummy.updateMatrix();
+        trunkMesh.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(t.x, t.y + 3.6 * t.scale, t.z);
+        dummy.updateMatrix();
+        tier1Mesh.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(t.x, t.y + 5.7 * t.scale, t.z);
+        dummy.updateMatrix();
+        snowCapMesh.setMatrixAt(idx, dummy.matrix);
+
+        color.setHex(sprucePalette[idx % sprucePalette.length]);
+        tier1Mesh.setColorAt(idx, color);
+      });
+      if (tier1Mesh.instanceColor) tier1Mesh.instanceColor.needsUpdate = true;
+      scene.add(trunkMesh, tier1Mesh, snowCapMesh);
+
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, flatShading: true });
+      const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.3, 0), rockMat, rockList.length);
+      rockMesh.castShadow = true; rockMesh.receiveShadow = true;
+      const glacialPalette = [0x505a64, 0x3b444d, 0x69747f, 0x8d9aa6];
+      rockList.forEach((r, idx) => {
+        dummy.position.set(r.x, r.y + r.sy * 0.4, r.z);
+        dummy.rotation.set(rng() * 0.4, r.rotY, rng() * 0.4);
+        dummy.scale.set(r.sx, r.sy, r.sz);
+        dummy.updateMatrix();
+        rockMesh.setMatrixAt(idx, dummy.matrix);
+        color.setHex(glacialPalette[idx % glacialPalette.length]);
+        rockMesh.setColorAt(idx, color);
+      });
+      if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
+      scene.add(rockMesh);
     },
 
     buildForestAndRocks: function () {

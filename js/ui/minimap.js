@@ -143,18 +143,26 @@
           const elev = MapData.getTerrainHeight(wx, wz);
           const idx = (py * w + px) * 4;
 
-          const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
-          let r = isDesert ? 186 : 49;
-          let g = isDesert ? 156 : 60;
-          let b = isDesert ? 108 : 38;
+          const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+          const isDesert = mapId === "desert_front";
+          const isFrozen = mapId === "frozen_front";
+          let r = isDesert ? 186 : (isFrozen ? 204 : 49);
+          let g = isDesert ? 156 : (isFrozen ? 215 : 60);
+          let b = isDesert ? 108 : (isFrozen ? 225 : 38);
           if (MapData.isOnBridge(wx, wz)) {
             r = 128; g = 124; b = 114;
           } else if (elev < CONFIG.WATER_LEVEL + 0.15) {
-            r = isDesert ? 44 : 34; g = isDesert ? 82 : 54; b = isDesert ? 86 : 60;
+            r = isDesert ? 44 : (isFrozen ? 42 : 34);
+            g = isDesert ? 82 : (isFrozen ? 84 : 54);
+            b = isDesert ? 86 : (isFrozen ? 108 : 60);
           } else if (MapData.getRoadDistance(wx, wz) < 5.2) {
-            r = isDesert ? 122 : 66; g = isDesert ? 98 : 68; b = isDesert ? 68 : 68;
+            r = isDesert ? 122 : (isFrozen ? 96 : 66);
+            g = isDesert ? 98  : (isFrozen ? 92 : 68);
+            b = isDesert ? 68  : (isFrozen ? 88 : 68);
           } else if (elev > 15 || MapData.getTerrainSlope(wx, wz) > 0.40) {
-            r = isDesert ? 126 : 69; g = isDesert ? 98 : 75; b = isDesert ? 68 : 77;
+            r = isDesert ? 126 : (isFrozen ? 84 : 69);
+            g = isDesert ? 98  : (isFrozen ? 94 : 75);
+            b = isDesert ? 68  : (isFrozen ? 106 : 77);
           } else {
             const shade = Math.max(-16, Math.min(24, elev * 1.5));
             r = Math.max(0, Math.min(255, r + shade));
@@ -210,6 +218,14 @@
           const b = blds[i];
           if (b.faction === "enemy" && Fog && !Fog.isVisible(b.x, b.z)) continue;
           const p = toMini(b.x, b.z);
+          if (b.typeId === "rally_camp") {
+            this.ctx.fillStyle = b.faction === "enemy" ? "rgba(217, 86, 69, 0.45)" : (b.state === "completed" ? "rgba(116, 214, 128, 0.42)" : "rgba(176, 214, 138, 0.35)");
+            this.ctx.fillRect(p.mx - 5, p.my - 4.5, 10, 9);
+            this.ctx.strokeStyle = b.faction === "enemy" ? "#f07262" : "#9af08a";
+            this.ctx.lineWidth = 1.2;
+            this.ctx.strokeRect(p.mx - 5, p.my - 4.5, 10, 9);
+            continue;
+          }
           this.ctx.fillStyle = b.faction === "enemy" ? "#d95645" : (b.state === "completed" ? "#5cb8e6" : "#8fd19e");
           this.ctx.fillRect(p.mx - 3, p.my - 3, 6, 6);
         }
@@ -251,12 +267,22 @@
       }
 
       const c = toMini(CamCtrl.target.x, CamCtrl.target.z);
-      const boxW = Math.min(w - 4, (CamCtrl.zoom * 1.15 / CONFIG.PLAYABLE_SIZE) * w * (window.innerWidth / window.innerHeight * 0.72));
-      const boxH = Math.min(h - 4, (CamCtrl.zoom * 0.92 / CONFIG.PLAYABLE_SIZE) * h);
+      const fovRad = ((CONFIG.CAMERA_FOV || 26) * Math.PI) / 180;
+      const pitchRad = CONFIG.CAMERA_PITCH || (44 * Math.PI / 180);
+      const halfVisH = CamCtrl.zoom * Math.tan(fovRad * 0.5);
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const worldW = halfVisH * 2 * aspect;
+      const worldH = (halfVisH * 2) / Math.max(0.45, Math.sin(pitchRad));
+      const boxW = Math.min(w - 6, (worldW / CONFIG.PLAYABLE_SIZE) * w);
+      const boxH = Math.min(h - 6, (worldH / CONFIG.PLAYABLE_SIZE) * h);
 
+      this.ctx.save();
+      this.ctx.translate(c.mx, c.my);
+      this.ctx.rotate(-(CamCtrl.yaw || 0));
       this.ctx.strokeStyle = "#ffffff";
       this.ctx.lineWidth = 1.4;
-      this.ctx.strokeRect(c.mx - boxW / 2, c.my - boxH / 2, boxW, boxH);
+      this.ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
+      this.ctx.restore();
     }
   };
 

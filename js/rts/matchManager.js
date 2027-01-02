@@ -29,12 +29,14 @@
       if (Game.UnitManager) {
         Game.UnitManager.clearAllUnits();
       }
+      if (Game.EffectsManager && Game.EffectsManager.resetDynamicEffects) {
+        Game.EffectsManager.resetDynamicEffects();
+      }
     },
 
-    findRandomSite: function (zMin, zMax, radius, existingSites, minDistFrom, minDistVal) {
-      const half = Game.CONFIG.PLAYABLE_SIZE / 2 - 42;
+    findRandomSiteInBox: function (xMin, xMax, zMin, zMax, radius, existingSites, minDistFrom, minDistVal) {
       for (let attempt = 0; attempt < 260; attempt++) {
-        const x = (Math.random() * 2 - 1) * half;
+        const x = xMin + Math.random() * (xMax - xMin);
         const z = zMin + Math.random() * (zMax - zMin);
         if (minDistFrom && Math.hypot(x - minDistFrom.x, z - minDistFrom.z) < minDistVal) {
           continue;
@@ -44,6 +46,11 @@
         }
       }
       return null;
+    },
+
+    findRandomSite: function (zMin, zMax, radius, existingSites, minDistFrom, minDistVal) {
+      const half = Game.CONFIG.PLAYABLE_SIZE / 2 - 42;
+      return this.findRandomSiteInBox(-half, half, zMin, zMax, radius, existingSites, minDistFrom, minDistVal);
     },
 
     findSiteNear: function (centerX, centerZ, minR, maxR, radius, existingSites) {
@@ -71,52 +78,68 @@
       const ECO = Game.CONFIG.ECONOMY;
       const placedSites = [];
 
-      let pSite = this.findRandomSite(220, 580, 19, placedSites, null, 0);
-      if (!pSite) pSite = { x: -40, z: 480, r: 14 };
+      const isFrozen = Game.SimState && Game.SimState.mapId === "frozen_front";
+      let pSite = isFrozen
+        ? (this.findRandomSiteInBox(-520, 80, 260, 580, 19, placedSites, null, 0) || this.findRandomSite(220, 580, 19, placedSites, null, 0))
+        : this.findRandomSite(220, 580, 19, placedSites, null, 0);
+      if (!pSite) pSite = isFrozen ? { x: -210, z: 495, r: 14 } : { x: -40, z: 480, r: 14 };
       placedSites.push(pSite);
 
-      let eSite = this.findRandomSite(-580, -220, 19, placedSites, pSite, RTS.MIN_BASE_DISTANCE);
+      let eSite = isFrozen
+        ? (this.findRandomSiteInBox(-80, 520, -580, -260, 19, placedSites, pSite, RTS.MIN_BASE_DISTANCE) || this.findRandomSite(-580, -220, 19, placedSites, pSite, RTS.MIN_BASE_DISTANCE))
+        : this.findRandomSite(-580, -220, 19, placedSites, pSite, RTS.MIN_BASE_DISTANCE);
       if (!eSite) eSite = this.findRandomSite(-580, 580, 19, placedSites, pSite, 520);
-      if (!eSite) eSite = { x: 60, z: -480, r: 14 };
+      if (!eSite) eSite = isFrozen ? { x: 210, z: -495, r: 14 } : { x: 60, z: -480, r: 14 };
       placedSites.push(eSite);
 
+      const pNation = Game.NationSystem ? Game.NationSystem.getFactionNation("player") : null;
+      const eNation = Game.NationSystem ? Game.NationSystem.getFactionNation("enemy") : null;
+      const pHQSpec = (Game.NationSystem && Game.NationSystem.getModifiedBuildingSpec)
+        ? Game.NationSystem.getModifiedBuildingSpec(Game.getBuildingSpec("hq"), "player")
+        : Game.getBuildingSpec("hq");
+      const eHQSpec = (Game.NationSystem && Game.NationSystem.getModifiedBuildingSpec)
+        ? Game.NationSystem.getModifiedBuildingSpec(Game.getBuildingSpec("hq"), "enemy")
+        : Game.getBuildingSpec("hq");
+
       const pY = Game.MapData.getTerrainHeight(pSite.x, pSite.z);
-      const pMesh = Game.ModelFactory.createHQModel("player");
+      const pMesh = Game.ModelFactory.createHQModel("player", pNation ? pNation.id : "vietnam");
       pMesh.position.set(pSite.x, pY, pSite.z);
       this.matchGroup.add(pMesh);
 
       this.playerHQ = {
         id: "hq_player",
-        name: "Nhà chính (Quân ta)",
+        name: "Nhà chính " + (pNation ? pNation.name : "") + " (Quân ta)",
         faction: "player",
+        nationId: pNation ? pNation.id : "vietnam",
         x: pSite.x,
         y: pY,
         z: pSite.z,
         radius: 18,
-        hp: RTS.HQ_MAX_HP,
-        maxHp: RTS.HQ_MAX_HP,
-        spec: Game.getBuildingSpec("hq"),
+        hp: pHQSpec ? pHQSpec.maxHp : RTS.HQ_MAX_HP,
+        maxHp: pHQSpec ? pHQSpec.maxHp : RTS.HQ_MAX_HP,
+        spec: pHQSpec,
         queue: [],
         trainTimer: 0,
         mesh: pMesh
       };
 
       const eY = Game.MapData.getTerrainHeight(eSite.x, eSite.z);
-      const eMesh = Game.ModelFactory.createHQModel("enemy");
+      const eMesh = Game.ModelFactory.createHQModel("enemy", eNation ? eNation.id : "russia");
       eMesh.position.set(eSite.x, eY, eSite.z);
       eMesh.visible = false;
       this.matchGroup.add(eMesh);
 
       this.enemyHQ = {
         id: "hq_enemy",
-        name: "Nhà chính (Đối phương)",
+        name: "Nhà chính " + (eNation ? eNation.name : "") + " (Địch)",
         faction: "enemy",
+        nationId: eNation ? eNation.id : "russia",
         x: eSite.x,
         y: eY,
         z: eSite.z,
         radius: 18,
-        hp: RTS.HQ_MAX_HP,
-        maxHp: RTS.HQ_MAX_HP,
+        hp: eHQSpec ? eHQSpec.maxHp : RTS.HQ_MAX_HP,
+        maxHp: eHQSpec ? eHQSpec.maxHp : RTS.HQ_MAX_HP,
         mesh: eMesh
       };
 
@@ -158,7 +181,10 @@
       if (Game.HudController) {
         Game.HudController.updateHQBar();
         Game.HudController.updateResourceBar();
-        Game.HudController.showToast("Trận mới đã khởi tạo! Khai thác dầu hoặc mở tab Xây dựng để phát triển căn cứ.", false);
+        if (Game.HudController.updateNationHUD) Game.HudController.updateNationHUD();
+        if (Game.HudController.refreshBuildDockIfActive) Game.HudController.refreshBuildDockIfActive();
+        const vsLabel = (pNation && eNation) ? (pNation.name + " vs " + eNation.name) : "Trận mới";
+        Game.HudController.showToast("Bắt đầu trận đấu: " + vsLabel + "!", false);
       }
     },
 

@@ -147,6 +147,655 @@
 
       this.armorVariants = [this.mats.armorTan, this.mats.armorOlive, this.mats.armorDesert];
     },
+    // ==================== G16: HỆ THỐNG VẬT LIỆU, QUỐC KỲ, KIẾN TRÚC & BIẾN THỂ 3D THEO QUỐC GIA ====================
+    resolveNation: function (faction, nationId) {
+      if (Game.NationSystem) {
+        if (nationId) return Game.NationSystem.getNation(nationId);
+        return Game.NationSystem.getFactionNation(faction || "player");
+      }
+      return null;
+    },
+
+    createNationCamoTexture: function (nation, darkenForMirror) {
+      const C = nation.colors;
+      const pattern = (nation.visual && nation.visual.camoPattern) || "multicam";
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext("2d");
+
+      ctx.fillStyle = C.camoA || C.primary;
+      ctx.fillRect(0, 0, 256, 256);
+
+      if (pattern === "digital") {
+        // Ngụy trang số pixel đặc trưng Trung Quốc
+        const cell = 16;
+        for (let y = 0; y < 256; y += cell) {
+          for (let x = 0; x < 256; x += cell) {
+            const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+            const r = h - Math.floor(h);
+            if (r < 0.30) {
+              ctx.fillStyle = C.camoB;
+              ctx.fillRect(x, y, cell, cell);
+            } else if (r < 0.48) {
+              ctx.fillStyle = C.camoC;
+              ctx.fillRect(x, y, cell, cell);
+            }
+          }
+        }
+      } else if (pattern === "jungle") {
+        // Ngụy trang rừng nhiệt đới sọc lá dài (Việt Nam)
+        ctx.fillStyle = C.camoB;
+        for (let i = 0; i < 14; i++) {
+          const px = ((i * 53) % 240);
+          const py = ((i * 71) % 240);
+          ctx.beginPath();
+          ctx.ellipse(px, py, 36 + (i % 3) * 14, 14 + (i % 2) * 8, 0.45 + (i % 4) * 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = C.camoC;
+        for (let i = 0; i < 9; i++) {
+          const px = ((i * 67 + 20) % 240);
+          const py = ((i * 41 + 15) % 240);
+          ctx.beginPath();
+          ctx.ellipse(px, py, 24, 9, -0.35 + (i % 3) * 0.25, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (pattern === "sinai_olive") {
+        // Sơn lì sa mạc xám-ô-liu nhạt (Israel) với mảng bụi nhẹ
+        ctx.fillStyle = C.camoB;
+        ctx.globalAlpha = 0.42;
+        [[40, 50, 95, 58], [175, 45, 86, 52], [95, 165, 110, 62], [205, 195, 80, 50]].forEach(p => {
+          ctx.beginPath();
+          ctx.ellipse(p[0], p[1], p[2] * 0.5, p[3] * 0.5, 0.25, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+      } else {
+        // Multicam (Mỹ) hoặc Woodland Heavy (Nga)
+        const patchesB = [[26, 30, 82, 46], [156, 22, 92, 54], [52, 128, 106, 58], [178, 148, 76, 62], [24, 212, 98, 48]];
+        ctx.fillStyle = C.camoB;
+        patchesB.forEach(p => {
+          ctx.beginPath();
+          ctx.ellipse(p[0] + p[2] * 0.3, p[1] + p[3] * 0.3, p[2] * 0.52, p[3] * 0.42, 0.35, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = C.camoC;
+        [[110, 74, 58, 30], [210, 98, 52, 28], [122, 214, 72, 34]].forEach(p => {
+          ctx.beginPath();
+          ctx.ellipse(p[0], p[1], p[2] * 0.5, p[3] * 0.45, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      // Đường ghép tấm giáp & đinh tán cơ khí bán hiện thực
+      ctx.strokeStyle = "rgba(18, 20, 18, 0.40)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, 248, 248);
+      ctx.beginPath();
+      ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+      ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+      ctx.stroke();
+
+      ctx.fillStyle = C.grime || "#383228";
+      for (let i = 0; i < 180; i++) {
+        const x = (Math.sin(i * 78.233) * 0.5 + 0.5) * 256;
+        const y = (Math.cos(i * 45.164) * 0.5 + 0.5) * 256;
+        ctx.globalAlpha = 0.08 + (i % 3) * 0.04;
+        ctx.beginPath();
+        ctx.arc(x, y, 1.3 + (i % 4) * 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Nếu 2 bên chọn cùng quốc gia -> phủ tông trầm khác biệt cho phe địch để phân biệt tức thì
+      if (darkenForMirror) {
+        ctx.fillStyle = "rgba(38, 14, 12, 0.24)";
+        ctx.fillRect(0, 0, 256, 256);
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 4;
+      return tex;
+    },
+
+    createFlagTexture: function (nationId) {
+      if (!this._flagTexCache) this._flagTexCache = {};
+      if (this._flagTexCache[nationId]) return this._flagTexCache[nationId];
+
+      const c = document.createElement("canvas");
+      c.width = 192;
+      c.height = 128;
+      const ctx = c.getContext("2d");
+
+      const drawStar = (cx, cy, outerR, innerR, color) => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = (i % 2 === 0) ? outerR : innerR;
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      if (nationId === "usa") {
+        ctx.fillStyle = "#dbd6c8";
+        ctx.fillRect(0, 0, 192, 128);
+        ctx.fillStyle = "#9c2e2a";
+        const sh = 128 / 13;
+        for (let i = 0; i < 7; i++) ctx.fillRect(0, i * sh * 2, 192, sh);
+        ctx.fillStyle = "#22395e";
+        ctx.fillRect(0, 0, 84, sh * 7);
+        for (let row = 0; row < 4; row++) {
+          for (let col = 0; col < 5; col++) {
+            drawStar(10 + col * 16 + (row % 2) * 4, 10 + row * 16, 4.2, 1.8, "#e6e2d5");
+          }
+        }
+      } else if (nationId === "russia") {
+        ctx.fillStyle = "#dedcd4"; ctx.fillRect(0, 0, 192, 43);
+        ctx.fillStyle = "#244780"; ctx.fillRect(0, 43, 192, 42);
+        ctx.fillStyle = "#a32b24"; ctx.fillRect(0, 85, 192, 43);
+      } else if (nationId === "china") {
+        ctx.fillStyle = "#a62520";
+        ctx.fillRect(0, 0, 192, 128);
+        drawStar(38, 38, 20, 8.2, "#e8c448");
+        [[72, 18], [84, 34], [84, 52], [72, 68]].forEach(p => drawStar(p[0], p[1], 7, 3, "#e8c448"));
+      } else if (nationId === "vietnam") {
+        ctx.fillStyle = "#ab251e";
+        ctx.fillRect(0, 0, 192, 128);
+        drawStar(96, 64, 34, 13.5, "#ebc744");
+      } else {
+        // Israel
+        ctx.fillStyle = "#e4e4de";
+        ctx.fillRect(0, 0, 192, 128);
+        ctx.fillStyle = "#28589c";
+        ctx.fillRect(0, 14, 192, 17);
+        ctx.fillRect(0, 97, 192, 17);
+        ctx.strokeStyle = "#28589c";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(96, 38); ctx.lineTo(118, 76); ctx.lineTo(74, 76); ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(96, 90); ctx.lineTo(118, 52); ctx.lineTo(74, 52); ctx.closePath();
+        ctx.stroke();
+      }
+
+      // Nếp vải mờ tạo cảm giác chân thực
+      const grad = ctx.createLinearGradient(0, 0, 192, 0);
+      grad.addColorStop(0, "rgba(0,0,0,0.16)");
+      grad.addColorStop(0.5, "rgba(255,255,255,0.06)");
+      grad.addColorStop(1, "rgba(0,0,0,0.18)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 192, 128);
+
+      const tex = new THREE.CanvasTexture(c);
+      this._flagTexCache[nationId] = tex;
+      return tex;
+    },
+
+    createEmblemTexture: function (nationId, faction) {
+      const key = nationId + "_" + (faction || "player");
+      if (!this._emblemTexCache) this._emblemTexCache = {};
+      if (this._emblemTexCache[key]) return this._emblemTexCache[key];
+
+      const c = document.createElement("canvas");
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext("2d");
+
+      const borderCol = (faction === "enemy") ? "#c74438" : "#4494c7";
+      ctx.fillStyle = "#1c221d";
+      ctx.beginPath();
+      ctx.arc(64, 64, 58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 10;
+      ctx.stroke();
+
+      const drawStar = (cx, cy, R, r, col) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const rad = i % 2 === 0 ? R : r;
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          if (i === 0) ctx.moveTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+          else ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+        }
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      if (nationId === "usa") {
+        ctx.fillStyle = "#263f66";
+        ctx.beginPath(); ctx.arc(64, 64, 46, 0, Math.PI * 2); ctx.fill();
+        drawStar(64, 64, 34, 14, "#e6e2d5");
+      } else if (nationId === "russia") {
+        ctx.fillStyle = "#3c4734";
+        ctx.beginPath(); ctx.arc(64, 64, 46, 0, Math.PI * 2); ctx.fill();
+        drawStar(64, 64, 36, 15, "#b3342b");
+      } else if (nationId === "china") {
+        ctx.fillStyle = "#9c2822";
+        ctx.beginPath(); ctx.arc(64, 64, 46, 0, Math.PI * 2); ctx.fill();
+        drawStar(64, 64, 32, 13, "#e8c448");
+      } else if (nationId === "vietnam") {
+        ctx.fillStyle = "#a8241d";
+        ctx.beginPath(); ctx.arc(64, 64, 46, 0, Math.PI * 2); ctx.fill();
+        drawStar(64, 64, 36, 14.5, "#f0ca46");
+      } else {
+        ctx.fillStyle = "#dfe2db";
+        ctx.beginPath(); ctx.arc(64, 64, 46, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#28589c";
+        ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(64, 30); ctx.lineTo(92, 78); ctx.lineTo(36, 78); ctx.closePath(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(64, 98); ctx.lineTo(92, 50); ctx.lineTo(36, 50); ctx.closePath(); ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      this._emblemTexCache[key] = tex;
+      return tex;
+    },
+
+    // Bộ vật liệu được cache theo Quốc gia + Phe (+ phân biệt tông khi 2 phe cùng quốc gia)
+    getNationTheme: function (nationId, faction) {
+      const fac = faction || "player";
+      const nation = this.resolveNation(fac, nationId);
+      const nid = nation ? nation.id : "vietnam";
+      const sameNation = !!(Game.NationSystem && Game.NationSystem.isSameNationMatch());
+      const mirrorEnemy = sameNation && fac === "enemy";
+      const key = nid + "_" + fac + (mirrorEnemy ? "_m" : "");
+
+      if (!this._nationThemeCache) this._nationThemeCache = {};
+      if (this._nationThemeCache[key]) return this._nationThemeCache[key];
+
+      const C = nation ? nation.colors : {
+        primary: "#7f7862", secondary: "#535e45", trim: "#626d73", roof: "#454b4d",
+        wall: "#7c7b72", uniform: "#5a6349", helmet: "#48523a", fence: "#545854", gate: "#3b403c"
+      };
+      const bump = this.mats.armorTan ? this.mats.armorTan.bumpMap : null;
+      const camoTex = nation ? this.createNationCamoTexture(nation, mirrorEnemy) : null;
+
+      const shiftCol = (hex) => {
+        const col = new THREE.Color(hex);
+        if (mirrorEnemy) col.multiplyScalar(0.80);
+        return col;
+      };
+
+      const theme = {
+        nationId: nid,
+        nation: nation,
+        faction: fac,
+        mirrorEnemy: mirrorEnemy,
+        armorPrimary: new THREE.MeshStandardMaterial({
+          map: camoTex, bumpMap: bump, bumpScale: 0.08, roughness: 0.72, metalness: 0.28
+        }),
+        armorSecondary: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.secondary), bumpMap: bump, bumpScale: 0.08, roughness: 0.76, metalness: 0.25
+        }),
+        armorAir: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.trim), bumpMap: bump, bumpScale: 0.05, roughness: 0.54, metalness: 0.42
+        }),
+        wall: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.wall), bumpMap: bump, bumpScale: 0.12, roughness: 0.92, metalness: 0.05
+        }),
+        roof: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.roof), bumpMap: bump, bumpScale: 0.08, roughness: 0.78, metalness: 0.26
+        }),
+        trim: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.trim), roughness: 0.72, metalness: 0.24
+        }),
+        fence: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.fence), roughness: 0.85, metalness: 0.18
+        }),
+        gate: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.gate), roughness: 0.68, metalness: 0.34
+        }),
+        uniform: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.uniform), roughness: 0.96, metalness: 0.01
+        }),
+        helmet: new THREE.MeshStandardMaterial({
+          color: shiftCol(C.helmet), roughness: 0.84, metalness: 0.08
+        }),
+        factionAccent: fac === "enemy" ? this.mats.accentRed : this.mats.accentBlue,
+        nationAccent: new THREE.MeshStandardMaterial({
+          color: new THREE.Color(C.uiAccent || C.primary), roughness: 0.62, metalness: 0.18
+        }),
+        flagMat: new THREE.MeshStandardMaterial({
+          map: this.createFlagTexture(nid), roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide
+        }),
+        emblemMat: new THREE.MeshBasicMaterial({
+          map: this.createEmblemTexture(nid, fac), transparent: true, side: THREE.DoubleSide
+        })
+      };
+
+      this._nationThemeCache[key] = theme;
+      return theme;
+    },
+
+    // Cột cờ Quốc kỳ 3D + băng hiệu phân biệt phe (Xanh/Đỏ)
+    createNationFlagPole: function (theme, height) {
+      const H = height || 11.5;
+      const g = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, H, 6), this.mats.steelLight);
+      pole.position.y = H * 0.5;
+      pole.castShadow = true;
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), this.mats.hazardYellow);
+      finial.position.y = H + 0.1;
+
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.7), theme.flagMat);
+      flag.position.set(2.15, H - 1.5, 0);
+      flag.castShadow = true;
+
+      // Dải băng phe nhỏ ngay dưới quốc kỳ -> phân biệt Quân ta (Xanh) vs Địch (Đỏ) ngay cả khi cùng quốc gia
+      const facPennant = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.42, 0.08), theme.factionAccent);
+      facPennant.position.set(1.35, H - 3.2, 0);
+
+      g.add(pole, finial, flag, facPennant);
+      return g;
+    },
+
+    // Áp dụng bảng màu vật liệu, kiến trúc riêng, quốc kỳ & phù hiệu cho TẤT CẢ 9 loại công trình
+    applyBuildingNationStyle: function (g, typeId, faction, nationId) {
+      const theme = this.getNationTheme(nationId, faction);
+      if (!theme || !theme.nation) return g;
+      const arch = (theme.nation.visual && theme.nation.visual.archStyle) || "modular_sat";
+      const M = this.mats;
+
+      // 1. Ánh xạ lại vật liệu nền của công trình theo bảng màu từng quốc gia (giữ nguyên đường nhựa, kính, đèn, vạch trắng/vàng)
+      g.traverse(child => {
+        if (!child.isMesh || !child.material) return;
+        const m = child.material;
+        if (m === M.armorOlive || m === M.armorTan) {
+          child.material = theme.armorPrimary;
+        } else if (m === M.armorSlate) {
+          child.material = theme.wall;
+        } else if (m === M.armorDark) {
+          child.material = theme.roof;
+        } else if (m === M.canvas || m === M.dustSkirt) {
+          child.material = theme.armorSecondary;
+        }
+      });
+
+      const isCamp = (typeId === "rally_camp");
+      const isHQ = (typeId === "hq");
+      const isAirfield = (typeId === "airfield");
+
+      // 2. Gắn Cột cờ Quốc kỳ 3D + Biển phù hiệu quốc gia
+      const flagPole = this.createNationFlagPole(theme, isCamp ? 13.5 : (isHQ ? 14.5 : 11.2));
+      if (isCamp) {
+        flagPole.position.set(14.5, 0.85, 31.8);
+      } else if (isHQ) {
+        flagPole.position.set(13.5, 0.85, -10.5);
+      } else if (isAirfield) {
+        flagPole.position.set(-18.5, 0.85, -12.5);
+      } else {
+        flagPole.position.set(9.8, 0.85, 8.2);
+      }
+      g.add(flagPole);
+
+      // Phù hiệu quốc gia (vòng tròn viền màu phe) gắn mặt tiền công trình / vòm cổng Trại
+      const embSize = isCamp ? 3.4 : 2.8;
+      const emb = new THREE.Mesh(new THREE.PlaneGeometry(embSize, embSize), theme.emblemMat);
+      if (isCamp) {
+        emb.position.set(0, 9.2, 34.85);
+      } else if (isHQ) {
+        emb.position.set(-4.5, 6.2, 5.55);
+      } else if (isAirfield) {
+        emb.position.set(15.2, 10.6, -6.15);
+      } else {
+        emb.position.set(0, 5.8, 5.2);
+      }
+      g.add(emb);
+
+      // 3. Chi tiết kiến trúc đặc trưng theo quốc gia (mái, cửa, tường chắn, thiết bị mái)
+      const detailY = isCamp ? 0.9 : (isHQ ? 12.8 : (isAirfield ? 5.6 : 6.4));
+      const detailX = isCamp ? 34.2 : (isHQ ? -6.0 : (isAirfield ? -12.5 : -2.0));
+      const detailZ = isCamp ? -29.5 : (isHQ ? -3.5 : (isAirfield ? -8.5 : -2.5));
+
+      if (arch === "modular_sat") {
+        // MỸ: Giàn mái thép xanh xám + đĩa vệ tinh chiến thuật + viền cát nâu
+        const satBase = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 6), theme.trim);
+        satBase.position.set(detailX, detailY + 1.0, detailZ);
+        const satDish = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 0.35, 0.65, 12), this.mats.radomeWhite);
+        satDish.position.set(detailX, detailY + 2.3, detailZ);
+        satDish.rotation.x = 0.62;
+        satDish.castShadow = true;
+        const trimBar = new THREE.Mesh(new THREE.BoxGeometry(isCamp ? 22.8 : 9.4, 0.48, 0.52), theme.trim);
+        trimBar.position.set(isCamp ? 0 : detailX, isCamp ? 9.85 : (detailY + 0.2), isCamp ? 34.0 : (detailZ + 3.2));
+        g.add(satBase, satDish, trimBar);
+      } else if (arch === "bunker_dome") {
+        // NGA: Mái vòm bê tông gia cố + 2 ống thông gió hầm trụ thép + gờ tường dày đỏ-xám
+        const domeCap = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.8, 3.2, 1.4, 10),
+          theme.roof
+        );
+        domeCap.position.set(detailX, detailY + 0.6, detailZ);
+        domeCap.castShadow = true;
+        [-1.8, 1.8].forEach(vx => {
+          const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 1.8, 8), this.mats.gunmetal);
+          vent.position.set(detailX + vx, detailY + 1.2, detailZ + 1.4);
+          vent.castShadow = true;
+          g.add(vent);
+        });
+        const redStripe = new THREE.Mesh(new THREE.BoxGeometry(isCamp ? 21.8 : 8.8, 0.42, 0.48), theme.nationAccent);
+        redStripe.position.set(isCamp ? 0 : detailX, isCamp ? 8.4 : (detailY + 0.2), isCamp ? 34.6 : (detailZ + 3.2));
+        g.add(domeCap, redStripe);
+      } else if (arch === "tiered_modern") {
+        // TRUNG QUỐC: Mái bậc thang hiện đại có sọc đỏ trầm + 2 trụ đèn cổng vuông
+        const tier1 = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.7, 5.2), theme.roof);
+        tier1.position.set(detailX, detailY + 0.35, detailZ);
+        const tier2 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.6, 3.8), theme.nationAccent);
+        tier2.position.set(detailX, detailY + 0.95, detailZ);
+        tier1.castShadow = true; tier2.castShadow = true;
+        g.add(tier1, tier2);
+        const pillarDist = isCamp ? 11.4 : 6.2;
+        const pillarZ = isCamp ? 35.4 : 9.4;
+        [-pillarDist, pillarDist].forEach(px => {
+          const pCol = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.6, 0.85), theme.gate);
+          pCol.position.set(px, 2.6, pillarZ);
+          const pCap = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.4, 1.05), theme.nationAccent);
+          pCap.position.set(px, 4.5, pillarZ);
+          g.add(pCol, pCap);
+        });
+      } else if (arch === "jungle_camo") {
+        // VIỆT NAM: Khung lưới ngụy trang phủ nóc xanh quân đội + ụ bao cát gia cố góc
+        const netW = isCamp ? 11.0 : 8.8;
+        const netD = isCamp ? 8.5 : 7.2;
+        const netRoof = new THREE.Mesh(new THREE.BoxGeometry(netW, 0.22, netD), theme.armorPrimary);
+        netRoof.position.set(detailX, detailY + 1.4, detailZ);
+        netRoof.rotation.z = 0.06;
+        netRoof.castShadow = true;
+        g.add(netRoof);
+        [[-netW * 0.45, -netD * 0.45], [netW * 0.45, -netD * 0.45], [-netW * 0.45, netD * 0.45], [netW * 0.45, netD * 0.45]].forEach(pt => {
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.6, 5), theme.trim);
+          st.position.set(detailX + pt[0], detailY + 0.6, detailZ + pt[1]);
+          g.add(st);
+        });
+        // Bao cát gia cố cổng
+        const sbX = isCamp ? 16.5 : 7.2;
+        const sbZ = isCamp ? 35.4 : 9.2;
+        [-sbX, sbX].forEach(bx => {
+          const sb = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.35, 1.3), this.mats.sandbagMat);
+          sb.position.set(bx, 1.45, sbZ);
+          sb.castShadow = true;
+          g.add(sb);
+        });
+      } else if (arch === "blast_radar") {
+        // ISRAEL: Vòm radar phòng không mini trên nóc + tường chắn vát nghiêng chống nổ ở 2 góc trước
+        const miniDomeBase = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 0.9, 12), theme.trim);
+        miniDomeBase.position.set(detailX, detailY + 0.45, detailZ);
+        const miniDome = new THREE.Mesh(
+          new THREE.SphereGeometry(1.65, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
+          this.mats.radomeWhite
+        );
+        miniDome.position.set(detailX, detailY + 0.85, detailZ);
+        miniDome.castShadow = true;
+        g.add(miniDomeBase, miniDome);
+
+        const bwX = isCamp ? 17.0 : 8.2;
+        const bwZ = isCamp ? 35.3 : 9.6;
+        [-bwX, bwX].forEach(bx => {
+          const blastW = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 0.72), theme.fence);
+          blastW.position.set(bx, 1.9, bwZ);
+          blastW.rotation.x = -0.18;
+          blastW.castShadow = true;
+          g.add(blastW);
+        });
+      }
+
+      return g;
+    },
+
+    // Áp dụng màu sơn ngụy trang quốc gia, quân phục, biểu tượng & biến thể hình dáng 3D cho đơn vị quân đội
+    applyUnitNationVariants: function (g, typeId, isDetailed, theme, anim) {
+      if (!theme || !theme.nation) return;
+      const style = (theme.nation.visual && theme.nation.visual.unitStyle) || "usa_bustle";
+      const M = this.mats;
+
+      // 1. Ánh xạ vật liệu cơ bản sang bộ vật liệu quốc gia (quân phục, mũ, camo phương tiện, màu không quân)
+      g.traverse(child => {
+        if (!child.isMesh || !child.material) return;
+        const m = child.material;
+        if (m === M.armorTan || m === M.armorOlive || m === M.armorDesert || m === M.armorSlate) {
+          child.material = theme.armorPrimary;
+        } else if (m === M.eraBlock || m === M.dustSkirt) {
+          child.material = theme.armorSecondary;
+        } else if (m === M.airGray) {
+          child.material = theme.armorAir;
+        } else if (m === M.uniformTan || m === M.uniformOlive || m === M.uniformRecon) {
+          child.material = theme.uniform;
+        } else if (m === M.helmetEng && typeId !== "engineer") {
+          child.material = theme.helmet;
+        }
+      });
+
+      const isInfantry = (typeId === "infantry" || typeId === "recon" || typeId === "engineer");
+      const isAir = (typeId === "fighter_jet" || typeId === "helicopter");
+
+      // 2. Biến thể mũ & dấu hiệu phe cho Bộ binh / Trinh sát / Công binh
+      if (isInfantry && anim && anim.soldiers) {
+        for (let s = 0; s < anim.soldiers.length; s++) {
+          const rig = anim.soldiers[s];
+          if (!rig || !rig.head) continue;
+          // Băng nhận diện phe trên vai/mũ
+          const badge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.24), theme.factionAccent);
+          badge.position.set(0, 0.38, -0.18);
+          if (rig.torsoGroup) rig.torsoGroup.add(badge);
+
+          if (style === "vietnam_pith") {
+            // Mũ cối/mũ quân đội vành rộng đặc trưng Việt Nam + ngôi sao vàng nhỏ phía trước
+            const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.045, 10), theme.helmet);
+            brim.position.y = 0.05;
+            const star = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.04), M.hazardYellow);
+            star.position.set(0, 0.11, 0.19);
+            rig.head.add(brim, star);
+          } else if (style === "israel_chains") {
+            // Mũ phủ bạt vải rằn ri mitznefet nhẹ (hình dáng bo rộng bất đối xứng đặc trưng)
+            const cover = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), theme.uniform);
+            cover.scale.set(1.12, 0.72, 1.18);
+            cover.position.set(0.02, 0.11, -0.02);
+            rig.head.add(cover);
+          } else if (style === "usa_bustle" && isDetailed) {
+            // Thanh gắn kính nhìn đêm NVG trên trán mũ Mỹ
+            const nvg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.09), M.gunmetal);
+            nvg.position.set(0, 0.14, 0.18);
+            rig.head.add(nvg);
+          }
+        }
+        return;
+      }
+
+      // 3. Biểu tượng quốc gia + vạch phân biệt phe trên phương tiện & không quân
+      const targetParent = (anim && anim.turret) ? anim.turret : ((anim && anim.bodyGroup) ? anim.bodyGroup : g);
+      const embY = isAir ? 0.52 : (typeId === "tank" ? 2.38 : (typeId === "icbm" ? 3.25 : 2.55));
+      const embZ = isAir ? 0.4 : (typeId === "tank" ? -0.95 : 0.2);
+
+      const embMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), theme.emblemMat);
+      embMesh.rotation.x = -Math.PI / 2;
+      embMesh.position.set(0, embY, embZ);
+      targetParent.add(embMesh);
+
+      // Thanh sơn nhận diện phe (Xanh dương / Đỏ) sắc nét để phân biệt tức thì kể cả khi 2 phe cùng quốc gia
+      const idBar = new THREE.Mesh(
+        new THREE.BoxGeometry(isAir ? 2.4 : 1.7, 0.12, 0.28),
+        theme.factionAccent
+      );
+      idBar.position.set(0, isAir ? 0.48 : (typeId === "tank" ? 2.34 : 2.15), isAir ? -2.2 : -1.45);
+      targetParent.add(idBar);
+
+      // 4. Biến thể hình dáng trực quan riêng cho từng quốc gia (không chỉ đổi màu!)
+      if (isAir) {
+        if (typeId === "fighter_jet") {
+          [-2.8, 2.8].forEach(wx => {
+            const roundel = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), theme.emblemMat);
+            roundel.rotation.x = -Math.PI / 2;
+            roundel.position.set(wx, 0.16, -0.35);
+            g.add(roundel);
+          });
+        }
+        return;
+      }
+
+      if (!isDetailed) return;
+
+      if (style === "usa_bustle" && (typeId === "tank" || typeId === "amphibious")) {
+        // Mỹ: Rổ đựng trang bị phía sau tháp pháo (bustle rack)
+        const rack = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.42, 0.68), theme.trim);
+        rack.position.set(0, 1.98, -1.95);
+        rack.castShadow = true;
+        targetParent.add(rack);
+      } else if (style === "russia_drums" && (typeId === "tank" || typeId === "amphibious" || typeId === "aa_vehicle")) {
+        // Nga: 2 thùng nhiên liệu phụ hình trụ ngang phía sau đuôi xe + khối giáp mũi
+        const bodyP = (anim && anim.bodyGroup) ? anim.bodyGroup : g;
+        [-0.72, 0.72].forEach(dx => {
+          const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.92, 8), theme.armorSecondary);
+          drum.rotation.z = Math.PI / 2;
+          drum.position.set(dx, 1.38, -2.92);
+          drum.castShadow = true;
+          bodyP.add(drum);
+        });
+      } else if (style === "china_angular" && (typeId === "tank" || typeId === "amphibious" || typeId === "aa_vehicle")) {
+        // Trung Quốc: Tấm giáp vát góc hông + hộp cảm biến quang học vuông trên nóc tháp
+        const boxOpt = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.55), theme.nationAccent);
+        boxOpt.position.set(-0.55, 2.46, 0.45);
+        const wedgeL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.50, 1.55), theme.armorSecondary);
+        wedgeL.position.set(-1.12, 1.88, 0.35);
+        wedgeL.rotation.z = 0.28;
+        const wedgeR = wedgeL.clone(); wedgeR.position.x = 1.12; wedgeR.rotation.z = -0.28;
+        targetParent.add(boxOpt, wedgeL, wedgeR);
+      } else if (style === "vietnam_pith" && (typeId === "tank" || typeId === "amphibious" || typeId === "aa_vehicle" || typeId === "missile_launcher")) {
+        // Việt Nam: Tấm lưới ngụy trang phủ trên tháp pháo / nóc cabin + dải cành lá ngụy trang
+        const camoNet = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.16, 2.1), theme.armorPrimary);
+        camoNet.position.set(0, typeId === "tank" ? 2.34 : 2.52, -0.1);
+        camoNet.castShadow = true;
+        targetParent.add(camoNet);
+      } else if (style === "israel_chains") {
+        // Israel: Rèm xích bi (ball-and-chain armor) sau đuôi tháp pháo xe tăng & hộp radar nổi bật trên xe PK
+        if (typeId === "tank") {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.10, 0.12), M.gunmetal);
+          bar.position.set(0, 1.75, -1.92);
+          targetParent.add(bar);
+          for (let ci = -3; ci <= 3; ci++) {
+            const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 4), M.steelLight);
+            chain.position.set(ci * 0.26, 1.52, -1.92);
+            const ball = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), M.gunmetal);
+            ball.position.set(ci * 0.26, 1.30, -1.92);
+            targetParent.add(chain, ball);
+          }
+        } else if (typeId === "aa_vehicle" || typeId === "fixed_aa") {
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 8), M.radomeWhite);
+          dome.position.set(0, 3.25, -0.35);
+          targetParent.add(dome);
+        }
+      }
+    },
+
 
     pickArmorVariant: function (defaultMat) {
       if (!this.armorVariants) return defaultMat;
@@ -203,7 +852,44 @@
       return mesh;
     },
 
-    addContactShadow: function () {},
+    // G12-Step1: Contact AO giả dưới chân vật thể (dùng chung 1 texture + 1 geometry -> siêu nhẹ FPS, tạo độ "dính đất" kiểu Defilade)
+    getContactAOMaterial: function () {
+      if (this._contactAOMat) return this._contactAOMat;
+      const c = document.createElement("canvas");
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext("2d");
+      const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+      g.addColorStop(0.0, "rgba(18, 16, 14, 0.72)");
+      g.addColorStop(0.55, "rgba(18, 16, 14, 0.44)");
+      g.addColorStop(0.84, "rgba(18, 16, 14, 0.14)");
+      g.addColorStop(1.0, "rgba(18, 16, 14, 0.0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(c);
+      this._contactAOGeo = new THREE.PlaneGeometry(1, 1);
+      this._contactAOGeo.rotateX(-Math.PI / 2);
+      this._contactAOMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      });
+      return this._contactAOMat;
+    },
+
+    addContactShadow: function (parent, width, depth, yOffset) {
+      if (!parent) return;
+      const mat = this.getContactAOMaterial();
+      const m = new THREE.Mesh(this._contactAOGeo, mat);
+      m.scale.set(width || 4, 1, depth || 4);
+      m.position.y = yOffset !== undefined ? yOffset : 0.08;
+      m.renderOrder = 1;
+      parent.add(m);
+      return m;
+    },
 
     addAnchor: function (parent, x, y, z) {
       const a = new THREE.Object3D();
@@ -213,7 +899,7 @@
     },
 
     // G9-CP2: Mô hình 3D Nhà chính (Command Center / HQ) cỡ lớn, kiên cố, dễ nhận diện (rộng ~34m x 28m)
-    createHQModel: function (faction) {
+    createHQModel: function (faction, nationId) {
       const M = this.mats;
       const g = new THREE.Group();
       const accent = faction === "enemy" ? M.accentRed : M.accentBlue;
@@ -223,6 +909,7 @@
       base.position.y = -1.4;
       base.receiveShadow = true;
       g.add(base);
+      this.addContactShadow(g, 41, 35, 0.12);
 
       // Sân nhựa trung tâm
       const padDeck = new THREE.Mesh(new THREE.BoxGeometry(32.5, 0.35, 26.5), M.asphaltDark);
@@ -301,6 +988,7 @@
       const banner2 = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.78, 0.38), accent);
       banner2.position.set(-6.0, 11.8, 1.05);
       g.add(banner1, banner2);
+      this.applyBuildingNationStyle(g, "hq", faction, nationId);
 
       return g;
     },
@@ -315,6 +1003,7 @@
       pad.position.y = -1.35;
       pad.receiveShadow = true;
       g.add(pad);
+      this.addContactShadow(g, 25, 21, 0.12);
 
       // Vũng dầu thô đen bóng nằm nổi hoàn toàn trên bệ (không bao giờ bị cắt mất nửa như trước)
       const poolRim = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 5.2, 0.45, 18), M.armorDark);
@@ -406,8 +1095,331 @@
     },
 
     // G9-CP2: Đại tu toàn bộ 7 công trình xây dựng -> TO LỚN, ĐÚNG TỶ LỆ VỚI XE TĂNG, HÌNH DÁNG QUÂN SỰ ĐẶC TRƯNG DỄ NHẬN BIẾT
-    createBuildingModel: function (typeId, faction) {
-      if (typeId === "hq") return this.createHQModel(faction);
+
+    // G15: Tạo biển phân khu sắc nét bằng CanvasTexture (INF / VEH / AIR / SPC)
+    createCampZoneSign: function (title, code, bgHex, accentHex) {
+      const key = "camp_sign_" + code;
+      if (!this._signTexCache) this._signTexCache = {};
+      let tex = this._signTexCache[key];
+      if (!tex) {
+        const c = document.createElement("canvas");
+        c.width = 256;
+        c.height = 128;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = bgHex || "#1d261e";
+        ctx.fillRect(0, 0, 256, 128);
+        ctx.strokeStyle = accentHex || "#b8d98c";
+        ctx.lineWidth = 8;
+        ctx.strokeRect(5, 5, 246, 118);
+        ctx.fillStyle = accentHex || "#b8d98c";
+        ctx.fillRect(10, 10, 236, 44);
+        ctx.fillStyle = "#111612";
+        ctx.font = "bold 30px Segoe UI, Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(code, 128, 33);
+        ctx.fillStyle = "#f2f6eb";
+        ctx.font = "bold 28px Segoe UI, Arial, sans-serif";
+        ctx.fillText(title, 128, 88);
+        tex = new THREE.CanvasTexture(c);
+        this._signTexCache[key] = tex;
+      }
+
+      const grp = new THREE.Group();
+      const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.6, 6), this.mats.gunmetal);
+      postL.position.set(-2.0, 1.8, 0);
+      const postR = postL.clone();
+      postR.position.x = 2.0;
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(4.8, 2.2, 0.22),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.15 })
+      );
+      board.position.set(0, 3.1, 0);
+      board.castShadow = true;
+      grp.add(postL, postR, board);
+      return grp;
+    },
+
+    // G15: Cột đèn chiếu sáng nội khu trại (emissive nhẹ -> đẹp & không lag điện thoại)
+    createCampLampPost: function (x, z) {
+      const M = this.mats;
+      const g = new THREE.Group();
+      g.position.set(x, 0.9, z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 6.2, 6), M.gunmetal);
+      pole.position.y = 3.1;
+      pole.castShadow = true;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 0.16), M.gunmetal);
+      arm.position.set(0.55, 6.1, 0);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.22, 0.42), M.headlight);
+      lamp.position.set(1.05, 5.95, 0);
+      g.add(pole, arm, lamp);
+      return g;
+    },
+
+    // G15: Mô hình 3D Trại tập trung quân quy hoạch đầy đủ 4 phân khu (76m x 68m)
+    createRallyCampModel: function (faction, nationId) {
+      const M = this.mats;
+      const g = new THREE.Group();
+      const accent = faction === "enemy" ? M.accentRed : M.accentBlue;
+      const W = 76;
+      const D = 68;
+      const halfW = W / 2; // 38
+      const halfD = D / 2; // 34
+
+      // 1. Nền san phẳng toàn khuôn viên cắm sâu xuống đồi (không hở chân)
+      const foundation = new THREE.Mesh(new THREE.BoxGeometry(W + 2, 4.2, D + 2), M.concrete);
+      foundation.position.y = -1.35;
+      foundation.receiveShadow = true;
+      g.add(foundation);
+
+      // 2. Đường nội bộ chữ thập trải nhựa tối + vạch kẻ trắng sắc nét + đường dẫn ra cổng Nam
+      const roadNS = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.28, D + 4), M.asphaltDark);
+      roadNS.position.set(0, 0.88, 2.0);
+      roadNS.receiveShadow = true;
+      const roadEW = new THREE.Mesh(new THREE.BoxGeometry(W - 4, 0.28, 9.6), M.asphaltDark);
+      roadEW.position.set(0, 0.89, 1.0);
+      roadEW.receiveShadow = true;
+      g.add(roadNS, roadEW);
+
+      // Vạch kẻ tim đường nội bộ
+      for (let rz = -27; rz <= 34; rz += 7) {
+        if (Math.abs(rz - 1.0) < 4.5) continue;
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 3.2), M.whiteMark);
+        dash.position.set(0, 1.04, rz);
+        g.add(dash);
+      }
+      for (let rx = -31; rx <= 31; rx += 7.5) {
+        if (Math.abs(rx) < 5.5) continue;
+        const dash = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.05, 0.32), M.whiteMark);
+        dash.position.set(rx, 1.04, 1.0);
+        g.add(dash);
+      }
+
+      // 3. Hàng rào bao quanh 4 mặt + cọc trụ bê tông + chừa Cổng chính phía Nam rộng 22m
+      const addFenceRun = (x1, z1, x2, z2) => {
+        const len = Math.hypot(x2 - x1, z2 - z1);
+        const mx = (x1 + x2) / 2;
+        const mz = (z1 + z2) / 2;
+        const ang = -Math.atan2(z2 - z1, x2 - x1);
+
+        const wallLow = new THREE.Mesh(new THREE.BoxGeometry(len, 0.9, 0.48), M.concrete);
+        wallLow.position.set(mx, 1.25, mz);
+        wallLow.rotation.y = ang;
+        wallLow.castShadow = true;
+        const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.22, 0.22), M.gunmetal);
+        topRail.position.set(mx, 3.15, mz);
+        topRail.rotation.y = ang;
+        const midRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.16, 0.16), M.steelLight);
+        midRail.position.set(mx, 2.35, mz);
+        midRail.rotation.y = ang;
+        g.add(wallLow, topRail, midRail);
+
+        const posts = Math.max(2, Math.floor(len / 7.5) + 1);
+        for (let i = 0; i < posts; i++) {
+          const t = i / (posts - 1);
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.8, 0.46), M.armorDark);
+          post.position.set(x1 + (x2 - x1) * t, 2.2, z1 + (z2 - z1) * t);
+          post.castShadow = true;
+          g.add(post);
+        }
+      };
+
+      addFenceRun(-halfW, -halfD,  halfW, -halfD); // Bắc
+      addFenceRun(-halfW, -halfD, -halfW,  halfD); // Tây
+      addFenceRun( halfW, -halfD,  halfW,  halfD); // Đông
+      addFenceRun(-halfW,  halfD, -11.5,   halfD); // Nam trái
+      addFenceRun( 11.5,   halfD,  halfW,  halfD); // Nam phải
+
+      // 4 Chòi canh góc
+      [[-halfW + 1.5, -halfD + 1.5], [halfW - 1.5, -halfD + 1.5], [-halfW + 1.5, halfD - 1.5], [halfW - 1.5, halfD - 1.5]].forEach(cp => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(2.2, 5.2, 2.2), M.concrete);
+        leg.position.set(cp[0], 3.4, cp[1]);
+        leg.castShadow = true;
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.0, 3.0), M.armorDark);
+        cab.position.set(cp[0], 6.8, cp[1]);
+        cab.castShadow = true;
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.35, 3.6), M.armorSlate);
+        roof.position.set(cp[0], 7.95, cp[1]);
+        g.add(leg, cab, roof);
+      });
+
+      // Cổng chính phía Nam: khung cổng vòm cao (xe ICBM đi lọt thoải mái) + 2 chốt gác + thanh barie mở
+      [-12.6, 12.6].forEach(gx => {
+        const booth = new THREE.Mesh(new THREE.BoxGeometry(3.0, 3.2, 2.8), M.armorSlate);
+        booth.position.set(gx, 2.4, halfD - 0.8);
+        booth.castShadow = true;
+        const bGlass = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.95, 2.95), M.glass);
+        bGlass.position.set(gx, 3.0, halfD - 0.8);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 8.2, 1.1), M.gunmetal);
+        pillar.position.set(gx > 0 ? 10.8 : -10.8, 4.9, halfD);
+        pillar.castShadow = true;
+        g.add(booth, bGlass, pillar);
+      });
+      const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(23.0, 1.2, 1.3), M.armorDark);
+      gateBeam.position.set(0, 9.1, halfD);
+      gateBeam.castShadow = true;
+      const gateBanner = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.72, 1.45), accent);
+      gateBanner.position.set(0, 9.1, halfD);
+      g.add(gateBeam, gateBanner);
+
+      // Thanh chắn barie nâng cao (đang mở cho quân ra vào tự do)
+      const barrierArm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.2, 0.24), M.hazardYellow);
+      barrierArm.position.set(-10.2, 4.2, halfD + 0.9);
+      barrierArm.rotation.z = 0.22;
+      g.add(barrierArm);
+
+      // ==================== KHU 1: KHU BỘ BINH (TÂY NAM) ====================
+      const infPad = new THREE.Mesh(new THREE.BoxGeometry(29.0, 0.22, 24.5), M.dustSkirt);
+      infPad.position.set(-22.0, 0.86, 19.5);
+      infPad.receiveShadow = true;
+      g.add(infPad);
+
+      // Đường đi bộ lát bê tông dẫn từ đường trục vào 2 lều bộ binh
+      const infWalk = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.08, 2.4), M.concrete);
+      infWalk.position.set(-18.5, 0.99, 19.8);
+      g.add(infWalk);
+
+      // 2 Lều trại quân đội mái vòm vải bạt ô-liu (nằm gọn sát vách Tây x = -33.8)
+      [14.0, 25.5].forEach(tz => {
+        const tentBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.0, 7.2), M.armorOlive);
+        tentBase.position.set(-33.8, 1.95, tz);
+        tentBase.castShadow = true; tentBase.receiveShadow = true;
+        const tentRoof = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 7.4, 10, 1, false, 0, Math.PI), M.canvas);
+        tentRoof.rotation.x = Math.PI / 2;
+        tentRoof.scale.set(1, 1, 0.65);
+        tentRoof.position.set(-33.8, 2.9, tz);
+        tentRoof.castShadow = true;
+        const tentDoor = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.9, 2.0), M.hollowDark);
+        tentDoor.position.set(-31.55, 1.85, tz);
+        g.add(tentBase, tentRoof, tentDoor);
+      });
+
+      // Hàng bao cát, thùng đạn & giá trang bị nhỏ trong khu bộ binh
+      const infSandbag = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.95, 5.2), M.sandbagMat);
+      infSandbag.position.set(-30.2, 1.4, 19.8);
+      infSandbag.castShadow = true;
+      const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.4), M.armorOlive);
+      crate1.position.set(-33.5, 1.48, 31.2);
+      crate1.castShadow = true;
+      g.add(infSandbag, crate1);
+
+      const signInf = this.createCampZoneSign("BỘ BINH", "INF", "#1b2b1d", "#7ed984");
+      signInf.position.set(-10.5, 0.85, 7.6);
+      g.add(signInf);
+
+      // ==================== KHU 2: KHU XE CƠ GIỚI (ĐÔNG NAM) ====================
+      const vehPad = new THREE.Mesh(new THREE.BoxGeometry(29.0, 0.24, 24.5), M.asphaltDark);
+      vehPad.position.set(22.0, 0.87, 19.5);
+      vehPad.receiveShadow = true;
+      g.add(vehPad);
+
+      // 6 ô đỗ xe sơn vạch vàng sắc nét + gờ chắn bánh bê tông (khớp 100% tọa độ SLOT_TEMPLATES.vehicle)
+      const vehSlots = [[12.5, 11.5], [22.5, 11.5], [32.5, 11.5], [12.5, 26.5], [22.5, 26.5], [32.5, 26.5]];
+      vehSlots.forEach(vs => {
+        const vx = vs[0], vz = vs[1];
+        [-4.2, 4.2].forEach(ox => {
+          const line = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 11.2), M.hazardYellow);
+          line.position.set(vx + ox, 1.02, vz);
+          g.add(line);
+        });
+        const stopBar = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.34, 0.55), M.concrete);
+        stopBar.position.set(vx, 1.14, vz + 5.1);
+        g.add(stopBar);
+      });
+
+      const signVeh = this.createCampZoneSign("CƠ GIỚI", "VEH", "#2b2418", "#f0c24b");
+      signVeh.position.set(11.0, 0.85, 7.6);
+      g.add(signVeh);
+
+      // ==================== KHU 3: KHU KHÔNG QUÂN (TÂY BẮC) ====================
+      const airPad = new THREE.Mesh(new THREE.BoxGeometry(29.5, 0.26, 26.5), M.asphaltDark);
+      airPad.position.set(-22.0, 0.88, -18.5);
+      airPad.receiveShadow = true;
+      g.add(airPad);
+
+      // 2 ô đỗ Máy bay chiến đấu sơn vạch trắng (hàng Bắc z = -24, cách tâm 17m)
+      [-29.5, -12.5].forEach(ax => {
+        [-6.4, 6.4].forEach(ox => {
+          const sLine = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 10.6), M.whiteMark);
+          sLine.position.set(ax + ox, 1.04, -24.0);
+          g.add(sLine);
+        });
+        const noseMark = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.06, 0.32), M.whiteMark);
+        noseMark.position.set(ax, 1.04, -29.1);
+        g.add(noseMark);
+      });
+
+      // 2 bãi đáp Trực thăng chữ H vàng nổi bật (hàng Nam z = -10.5, cách tâm 17m)
+      [-29.5, -12.5].forEach(hx => {
+        const hRing = new THREE.Mesh(new THREE.RingGeometry(4.3, 4.9, 20), M.hazardYellow);
+        hRing.rotation.x = -Math.PI / 2;
+        hRing.position.set(hx, 1.05, -10.5);
+        const hL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.06, 4.0), M.whiteMark);
+        hL.position.set(hx - 1.25, 1.05, -10.5);
+        const hR = hL.clone(); hR.position.x = hx + 1.25;
+        const hM = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.06, 0.65), M.whiteMark);
+        hM.position.set(hx, 1.05, -10.5);
+        g.add(hRing, hL, hR, hM);
+      });
+
+      // Ống gió sân bay (windsock) góc Tây Bắc
+      const windPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 6.5, 6), M.steelLight);
+      windPole.position.set(-35.2, 4.1, -30.2);
+      const windCone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.2, 8), M.warhead);
+      windCone.rotation.z = -Math.PI / 2;
+      windCone.position.set(-33.9, 7.1, -30.2);
+      g.add(windPole, windCone);
+
+      const signAir = this.createCampZoneSign("KHÔNG QUÂN", "AIR", "#18242e", "#63c8f2");
+      signAir.position.set(-10.5, 0.85, -5.2);
+      g.add(signAir);
+
+      // ==================== KHU 4: KHU ĐƠN VỊ ĐẶC BIỆT (ĐÔNG BẮC) ====================
+      const spcPad = new THREE.Mesh(new THREE.BoxGeometry(29.5, 0.28, 26.5), M.concrete);
+      spcPad.position.set(22.0, 0.89, -18.5);
+      spcPad.receiveShadow = true;
+      g.add(spcPad);
+
+      // 2 bãi chờ lớn (ICBM / Phòng không cố định) với viền cảnh báo vàng-đen
+      [15.0, 28.5].forEach(sx => {
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.06, 21.0), M.asphaltDark);
+        inner.position.set(sx, 1.04, -18.5);
+        const frameN = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.08, 0.55), M.hazardYellow);
+        frameN.position.set(sx, 1.06, -29.0);
+        const frameS = frameN.clone(); frameS.position.z = -8.0;
+        const frameW = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 21.0), M.hazardYellow);
+        frameW.position.set(sx - 5.5, 1.06, -18.5);
+        const frameE = frameW.clone(); frameE.position.x = sx + 5.5;
+        g.add(inner, frameN, frameS, frameW, frameE);
+      });
+
+      // Nhà điều hành & hầm kỹ thuật nhỏ ở góc Đông Bắc (x = +34.2, z = -29.5)
+      const cmdHut = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.6, 4.8), M.armorSlate);
+      cmdHut.position.set(34.2, 2.7, -29.5);
+      cmdHut.castShadow = true;
+      const cmdBand = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.55, 0.26), accent);
+      cmdBand.position.set(34.2, 4.0, -27.05);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), M.taillight);
+      beacon.position.set(34.2, 4.9, -29.5);
+      g.add(cmdHut, cmdBand, beacon);
+
+      const signSpc = this.createCampZoneSign("ĐẶC BIỆT", "SPC", "#2e1b18", "#f07c65");
+      signSpc.position.set(11.0, 0.85, -5.2);
+      g.add(signSpc);
+
+      // 4. Đèn chiếu sáng tại ngã tư trung tâm & hai bên cổng chính
+      [[-7.5, -5.5], [7.5, -5.5], [-7.5, 7.2], [7.5, 7.2], [-10.2, 31.8], [10.2, 31.8]].forEach(lp => {
+        g.add(this.createCampLampPost(lp[0], lp[1]));
+      });
+
+      this.addContactShadow(g, W + 10, D + 10, 0.10);
+      this.applyBuildingNationStyle(g, "rally_camp", faction, nationId);
+      return g;
+    },
+
+    createBuildingModel: function (typeId, faction, nationId) {
+      if (typeId === "hq") return this.createHQModel(faction, nationId);
+      if (typeId === "rally_camp") return this.createRallyCampModel(faction, nationId);
       const M = this.mats;
       const g = new THREE.Group();
       const accent = faction === "enemy" ? M.accentRed : M.accentBlue;
@@ -802,6 +1814,10 @@
         }
       }
 
+      const bSpecAO = Game.getBuildingSpec ? Game.getBuildingSpec(typeId) : null;
+      const aoSpan = bSpecAO ? (bSpecAO.radius * 2.45) : 30;
+      this.addContactShadow(g, aoSpan, aoSpan * 0.92, 0.12);
+      this.applyBuildingNationStyle(g, typeId, faction, nationId);
       return g;
     },
 
@@ -1024,7 +2040,7 @@
       return g;
     },
 
-    buildUnitGeometry: function (typeId, isDetailed) {
+    buildUnitGeometry: function (typeId, isDetailed, faction, nationId) {
       const M = this.mats;
       const g = new THREE.Group();
       const anim = {
@@ -1608,6 +2624,19 @@
         }
       }
 
+      // Contact AO sát mặt đất cho toàn bộ đơn vị mặt đất (bỏ qua không quân bay trên trời)
+      if (typeId === "engineer" || typeId === "infantry" || typeId === "recon") {
+        this.addContactShadow(g, 2.7, 2.4, 0.04);
+      } else if (typeId === "icbm") {
+        this.addContactShadow(g, 5.2, 13.4, 0.06);
+      } else if (typeId === "fixed_aa") {
+        this.addContactShadow(g, 10.2, 10.2, 0.06);
+      } else if (typeId !== "fighter_jet" && typeId !== "helicopter") {
+        this.addContactShadow(g, 4.4, 7.6, 0.06);
+      }
+
+      const theme = this.getNationTheme(nationId, faction || "player");
+      this.applyUnitNationVariants(g, typeId, isDetailed, theme, anim);
       g.userData.anim = anim;
       return g;
     },
@@ -1619,10 +2648,10 @@
       return 2.25;
     },
 
-    createModel: function (typeId) {
+    createModel: function (typeId, faction, nationId) {
       const lod = new THREE.LOD();
-      const detailed = this.buildUnitGeometry(typeId, true);
-      const medium = this.buildUnitGeometry(typeId, false);
+      const detailed = this.buildUnitGeometry(typeId, true, faction, nationId);
+      const medium = this.buildUnitGeometry(typeId, false, faction, nationId);
 
       const scale = this.getUnitVisualScale(typeId);
       detailed.scale.setScalar(scale);

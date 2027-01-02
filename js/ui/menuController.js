@@ -10,6 +10,8 @@
     elGuideModal: null,
     elPauseOverlay: null,
     elResultOverlay: null,
+    elNationOverlay: null,
+    editingFaction: "player",
 
     init: function () {
       // Kiểm tra tham số ?debug=1 trên URL
@@ -21,6 +23,7 @@
       this.elGuideModal = document.getElementById("guide-modal");
       this.elPauseOverlay = document.getElementById("pause-overlay");
       this.elResultOverlay = document.getElementById("result-overlay");
+      this.elNationOverlay = document.getElementById("nation-select-overlay");
 
       this.applyDebugVisibility();
       this.bindEvents();
@@ -81,6 +84,53 @@
       }
       if (btnStart) {
         btnStart.addEventListener("click", () => {
+          const isMobile = window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+          if (isMobile) this.requestFullscreenMode();
+          if (Game.Engine && Game.Engine.requestWakeLock) Game.Engine.requestWakeLock();
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          this.showNationSelect();
+        });
+      }
+
+      // Sự kiện Màn hình Chọn Quốc Gia (G16)
+      const tabPlayer = document.getElementById("ns-tab-player");
+      const tabEnemy = document.getElementById("ns-tab-enemy");
+      const btnRandAI = document.getElementById("btn-ns-random-ai");
+      const btnNsBack = document.getElementById("btn-ns-back");
+      const btnNsLaunch = document.getElementById("btn-ns-launch");
+
+      if (tabPlayer) {
+        tabPlayer.addEventListener("click", () => {
+          this.editingFaction = "player";
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          this.renderNationSelect();
+        });
+      }
+      if (tabEnemy) {
+        tabEnemy.addEventListener("click", () => {
+          this.editingFaction = "enemy";
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          this.renderNationSelect();
+        });
+      }
+      if (btnRandAI) {
+        btnRandAI.addEventListener("click", () => {
+          if (!Game.NationSystem) return;
+          const all = Game.NationSystem.getAll();
+          const pick = all[Math.floor(Math.random() * all.length)];
+          Game.NationSystem.setFactionNation("enemy", pick.id);
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          this.renderNationSelect();
+        });
+      }
+      if (btnNsBack) {
+        btnNsBack.addEventListener("click", () => {
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          this.showMainMenu();
+        });
+      }
+      if (btnNsLaunch) {
+        btnNsLaunch.addEventListener("click", () => {
           const isMobile = window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
           if (isMobile) this.requestFullscreenMode();
           if (Game.Engine && Game.Engine.requestWakeLock) Game.Engine.requestWakeLock();
@@ -201,10 +251,14 @@
       const mapId = Game.SimState.mapId || "desert_front";
       const elMapName = document.getElementById("hud-map-name");
       if (elMapName) {
-        elMapName.textContent = mapId === "desert_front" ? "DESERT FRONT — Sa Mạc" : "Thung Lũng Sông Xanh";
+        elMapName.textContent = mapId === "desert_front"
+          ? "DESERT FRONT — Sa Mạc"
+          : (mapId === "frozen_front" ? "MẶT TRẬN TUYẾT — Chiến Hào" : "Thung Lũng Sông Xanh");
       }
       if (Game.TerrainBuilder && Game.TerrainBuilder.rebuildForMap) Game.TerrainBuilder.rebuildForMap();
       if (Game.PropsBuilder && Game.PropsBuilder.rebuildForMap) Game.PropsBuilder.rebuildForMap();
+      if (Game.FogOfWar && Game.FogOfWar.rebuildOverlayHeights) Game.FogOfWar.rebuildOverlayHeights();
+      if (Game.EffectsManager && Game.EffectsManager.resetDynamicEffects) Game.EffectsManager.resetDynamicEffects();
       if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
       if (Game.Minimap && Game.Minimap.bakeBase) Game.Minimap.bakeBase();
     },
@@ -224,6 +278,116 @@
       if (this.elGuideModal) this.elGuideModal.classList.add("hidden");
       if (this.elPauseOverlay) this.elPauseOverlay.classList.add("hidden");
       if (this.elResultOverlay) this.elResultOverlay.classList.add("hidden");
+      if (this.elNationOverlay) this.elNationOverlay.classList.add("hidden");
+    },
+
+    showNationSelect: function () {
+      this.hideAllOverlays();
+      this.editingFaction = "player";
+      this.setPaused(true);
+      this.renderNationSelect();
+      if (this.elNationOverlay) this.elNationOverlay.classList.remove("hidden");
+    },
+
+    renderNationSelect: function () {
+      if (!Game.NationSystem) return;
+      const NS = Game.NationSystem;
+      const all = NS.getAll();
+      const pId = NS.getFactionNationId("player");
+      const eId = NS.getFactionNationId("enemy");
+      const activeId = (this.editingFaction === "enemy") ? eId : pId;
+
+      const tabP = document.getElementById("ns-tab-player");
+      const tabE = document.getElementById("ns-tab-enemy");
+      const lblP = document.getElementById("ns-tab-player-name");
+      const lblE = document.getElementById("ns-tab-enemy-name");
+      const warn = document.getElementById("ns-same-warn");
+
+      if (tabP) tabP.classList.toggle("active", this.editingFaction === "player");
+      if (tabE) tabE.classList.toggle("active", this.editingFaction === "enemy");
+      if (lblP) lblP.textContent = NS.getNation(pId).name;
+      if (lblE) lblE.textContent = NS.getNation(eId).name;
+      if (warn) warn.classList.toggle("hidden", pId !== eId);
+
+      // 1. Render danh sách 5 quốc gia bên trái
+      const listEl = document.getElementById("ns-nation-list");
+      if (listEl) {
+        listEl.innerHTML = "";
+        all.forEach(n => {
+          const card = document.createElement("div");
+          card.className = "ns-card" + (n.id === activeId ? " selected" : "");
+          const tags =
+            (n.id === pId ? '<span class="ns-role-tag p-tag">BẠN</span>' : "") +
+            (n.id === eId ? '<span class="ns-role-tag e-tag">AI</span>' : "");
+          card.innerHTML =
+            '<div class="ns-flag-wrap">' + NS.getFlagSVG(n.id, 44, 29) + '</div>' +
+            '<div class="ns-card-meta">' +
+              '<div class="ns-card-name">' + n.name + ' <span style="font-size:10px;color:#9eb092;">(' + n.shortName + ')</span></div>' +
+              '<div class="ns-card-sub">' + n.styleTitle + '</div>' +
+              '<div class="ns-swatch-row">' +
+                '<span class="ns-swatch" style="background:' + n.colors.primary + '"></span>' +
+                '<span class="ns-swatch" style="background:' + n.colors.secondary + '"></span>' +
+                '<span class="ns-swatch" style="background:' + n.colors.trim + '"></span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="ns-role-tags">' + tags + '</div>';
+
+          card.addEventListener("click", () => {
+            NS.setFactionNation(this.editingFaction, n.id);
+            if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+            this.renderNationSelect();
+          });
+          listEl.appendChild(card);
+        });
+      }
+
+      // 2. Render hồ sơ chi tiết quốc gia đang chọn bên phải
+      const detEl = document.getElementById("ns-nation-detail");
+      if (detEl) {
+        const cur = NS.getNation(activeId);
+        const sideBanner = (this.editingFaction === "enemy")
+          ? '<span style="color:#f08a7e;font-weight:800;">Đang chọn cho AI Địch</span>'
+          : '<span style="color:#78cdf5;font-weight:800;">Đang chọn cho Quân ta</span>';
+        const rItems = [
+          ["Bộ binh", cur.ratings.infantry],
+          ["Cơ giới", cur.ratings.armor],
+          ["Không quân", cur.ratings.air],
+          ["Phòng không", cur.ratings.aa],
+          ["Trinh sát", cur.ratings.recon],
+          ["Sản xuất", cur.ratings.production]
+        ];
+        const barsHtml = rItems.map(it =>
+          '<div class="ns-rate-row">' +
+            '<span>' + it[0] + '</span>' +
+            '<div class="ns-rate-track"><div class="ns-rate-fill" style="width:' + it[1] + '%;background:' + cur.colors.uiPrimary + ';"></div></div>' +
+            '<b>' + it[1] + '</b>' +
+          '</div>'
+        ).join("");
+
+        detEl.innerHTML =
+          '<div class="ns-detail-top">' +
+            '<div>' +
+              '<div class="ns-detail-head">' +
+                '<div class="ns-detail-flag">' + NS.getFlagSVG(cur.id, 56, 37) + '</div>' +
+                '<div>' +
+                  '<div class="ns-detail-title">' + cur.fullTitle + '</div>' +
+                  '<div class="ns-detail-style">' + cur.styleTitle + ' • ' + sideBanner + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<div class="ns-detail-desc">' + cur.description + '</div>' +
+            '</div>' +
+            '<div>' + NS.getArmyArtworkSVG(cur.id) + '</div>' +
+          '</div>' +
+          '<div class="ns-pros-cons">' +
+            '<div class="ns-pc-box"><div class="ns-pc-title pro">Ưu điểm</div><ul class="ns-pc-list">' +
+              cur.pros.map(p => '<li>+ ' + p + '</li>').join("") +
+            '</ul></div>' +
+            '<div class="ns-pc-box"><div class="ns-pc-title con">Nhược điểm</div><ul class="ns-pc-list">' +
+              cur.cons.map(c => '<li>− ' + c + '</li>').join("") +
+            '</ul></div>' +
+          '</div>' +
+          '<div class="ns-ratings-grid">' + barsHtml + '</div>';
+      }
     },
 
     showMainMenu: function () {
@@ -275,7 +439,10 @@
           : 0;
         const money = Game.EconomyManager ? Game.EconomyManager.getAmount("money") : 0;
         const oil = Game.EconomyManager ? Game.EconomyManager.getAmount("oil") : 0;
-        stats.textContent = "Thời gian: " + m + ":" + s + " • Quân còn lại: " + playerUnits + " • Tiền: " + money + " • Dầu: " + oil;
+        const vsStr = Game.NationSystem
+          ? (Game.NationSystem.getFactionNation("player").name + " vs " + Game.NationSystem.getFactionNation("enemy").name + " • ")
+          : "";
+        stats.textContent = vsStr + "Thời gian: " + m + ":" + s + " • Quân còn lại: " + playerUnits + " • Tiền: " + money + " • Dầu: " + oil;
       }
 
       if (Game.SaveManager && Game.SaveManager.clearSave) Game.SaveManager.clearSave();

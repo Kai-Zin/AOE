@@ -232,10 +232,13 @@
       const container = document.getElementById("dock-cards");
       container.innerHTML = "";
 
-      // Tab Xây dựng căn cứ (G3) + hiển thị giới hạn Kho hậu cần (tối đa 2)
+      // Tab Xây dựng căn cứ (G3 + G16 giá theo quốc gia) + hiển thị giới hạn Kho hậu cần (tối đa 2)
       if (category === "build") {
         const bList = Game.BUILDING_CATALOG.filter(b => b.buildable);
-        bList.forEach(b => {
+        bList.forEach(baseB => {
+          const b = (Game.BuildingManager && Game.BuildingManager.getBuildingSpecFor)
+            ? Game.BuildingManager.getBuildingSpecFor(baseB.id, "player")
+            : baseB;
           const limInfo = (Game.BuildingManager && Game.BuildingManager.canBuildType)
             ? Game.BuildingManager.canBuildType(b.id, "player")
             : { ok: true, current: 0, max: null };
@@ -245,8 +248,11 @@
             (Game.BuildingManager && Game.BuildingManager.placingTypeId === b.id ? " selected" : "") +
             (atLimit ? " at-limit" : "");
           const limTag = limInfo.max !== null ? (" • " + limInfo.current + "/" + limInfo.max) : "";
+          const bIcon = b.id === "rally_camp"
+            ? '<svg width="44" height="24" viewBox="0 0 44 24"><rect x="3" y="3" width="38" height="18" rx="2" fill="none" stroke="#9ec974" stroke-width="1.8" stroke-dasharray="4 2"/><polygon points="8,16 14,7 20,16" fill="#7d9468"/><rect x="24" y="10" width="12" height="6" rx="1" fill="#d4b359"/><line x1="22" y1="4" x2="22" y2="20" stroke="#a6b599" stroke-width="1"/></svg>'
+            : '<svg width="44" height="24" viewBox="0 0 44 24"><rect x="6" y="8" width="32" height="14" rx="2" fill="#7d9468"/><rect x="14" y="3" width="16" height="6" rx="1" fill="#b7d49c"/></svg>';
           card.innerHTML =
-            '<div class="unit-card-icon"><svg width="44" height="24" viewBox="0 0 44 24"><rect x="6" y="8" width="32" height="14" rx="2" fill="#7d9468"/><rect x="14" y="3" width="16" height="6" rx="1" fill="#b7d49c"/></svg></div>' +
+            '<div class="unit-card-icon">' + bIcon + '</div>' +
             '<div class="unit-card-name">' + b.name + '</div>' +
             '<div class="unit-card-sub">' + (atLimit ? ('Tối đa ' + limInfo.current + '/' + limInfo.max) : (b.cost.money + ' Tiền' + (b.cost.oil ? ' • ' + b.cost.oil + ' Dầu' : '') + limTag)) + '</div>';
           card.addEventListener("click", (e) => {
@@ -300,6 +306,18 @@
       }
     },
 
+    updateNationHUD: function () {
+      const badge = document.getElementById("hud-nation-badge");
+      if (!badge || !Game.NationSystem) return;
+      const pN = Game.NationSystem.getFactionNation("player");
+      const eN = Game.NationSystem.getFactionNation("enemy");
+      badge.innerHTML =
+        '<span style="display:inline-flex;align-items:center;gap:4px;vertical-align:middle;">' +
+        Game.NationSystem.getFlagSVG(pN.id, 18, 12) + '<b>' + pN.shortName + '</b>' +
+        '<span style="opacity:0.75;">vs</span>' +
+        Game.NationSystem.getFlagSVG(eN.id, 18, 12) + '<b>' + eN.shortName + '</b></span>';
+    },
+
     updateHQBar: function () {
       const el = document.getElementById("hq-status-bar");
       const mm = Game.MatchManager;
@@ -341,6 +359,8 @@
       const oilProgBar = document.getElementById("ui-oil-progress-bar");
       const recruitSec = document.getElementById("ui-recruit-section");
       if (recruitSec) recruitSec.classList.add("hidden");
+      const campSec = document.getElementById("ui-camp-section");
+      if (campSec) campSec.classList.add("hidden");
 
       const setLabels = (l1, l2, l3, l4, e1) => {
         document.getElementById("ui-stat1-lbl").textContent = l1;
@@ -371,7 +391,31 @@
         document.getElementById("ui-unit-spd").textContent = b.spec.vision + "m";
         document.getElementById("ui-unit-move").textContent = b.spec.role;
         document.getElementById("ui-extra2-lbl").textContent = "Tuyển quân:";
-        if (b.typeId === "airfield" && b.jetSlots && b.heliSlots) {
+        if (b.typeId === "rally_camp" && Game.RallyCampManager) {
+          const st = Game.RallyCampManager.getCampStats(b);
+          const occPct = st.totalCap > 0 ? Math.min(100, (st.totalOccupied / st.totalCap) * 100) : 0;
+          if (b.state === "completed" && oilProgBar) {
+            oilProgBar.style.width = occPct.toFixed(1) + "%";
+          }
+          document.getElementById("ui-unit-cat").textContent = b.state === "completed"
+            ? ("Sức chứa " + st.totalOccupied + "/" + st.totalCap)
+            : "Đang xây dựng";
+          if (b.state === "completed") {
+            setLabels("Máu (HP):", "Sức chứa:", "Đang đóng:", "Đang về:", "Khu quy hoạch:");
+            document.getElementById("ui-unit-hp").textContent = b.hp + "/" + b.maxHp;
+            document.getElementById("ui-unit-atk").textContent = st.totalOccupied + "/" + st.totalCap;
+            document.getElementById("ui-unit-def").textContent = String(st.stationedCount);
+            document.getElementById("ui-unit-spd").textContent = String(st.inboundCount);
+            document.getElementById("ui-unit-move").textContent = "4 phân khu (Bộ binh • Xe • Không quân • Đặc biệt)";
+          }
+          document.getElementById("ui-extra2-lbl").textContent = "Thống kê phân khu:";
+          document.getElementById("ui-extra2-val").textContent =
+            "BB " + st.byZone.infantry.occupied + "/" + st.byZone.infantry.cap +
+            " • Xe " + st.byZone.vehicle.occupied + "/" + st.byZone.vehicle.cap +
+            " • KQ " + st.byZone.air.occupied + "/" + st.byZone.air.cap +
+            " • ĐB " + st.byZone.special.occupied + "/" + st.byZone.special.cap;
+          if (b.state === "completed") this.renderCampPanel(b, st);
+        } else if (b.typeId === "airfield" && b.jetSlots && b.heliSlots) {
           const jUsed = b.jetSlots.filter(x => x !== null).length;
           const hUsed = b.heliSlots.filter(x => x !== null).length;
           document.getElementById("ui-extra2-lbl").textContent = "Sức chứa sân bay:";
@@ -379,7 +423,7 @@
         } else {
           document.getElementById("ui-extra2-val").textContent = (b.spec.recruits && b.spec.recruits.length > 0) ? b.spec.recruits.length + " loại quân" : "Hỗ trợ căn cứ";
         }
-        if (b.state === "completed") this.renderRecruitButtons(b);
+        if (b.state === "completed" && b.typeId !== "rally_camp") this.renderRecruitButtons(b);
         document.getElementById("ui-unit-status").textContent = b.status;
 
         btnAction.classList.add("hidden");
@@ -465,13 +509,15 @@
         const unit = selectedUnits[0];
         statsGrid.style.display = "grid";
         document.getElementById("ui-unit-name").textContent = unit.spec.name;
-        document.getElementById("ui-unit-cat").textContent = Game.UNIT_CATEGORIES[unit.spec.cat] || unit.spec.cat;
+        const uNat = Game.NationSystem ? Game.NationSystem.getNation(unit.nationId || Game.NationSystem.getFactionNationId(unit.faction)) : null;
+        document.getElementById("ui-unit-cat").textContent = (uNat ? (uNat.shortName + " • ") : "") + (Game.UNIT_CATEGORIES[unit.spec.cat] || unit.spec.cat);
         document.getElementById("ui-unit-hp").textContent = unit.hp + "/" + unit.maxHp;
         document.getElementById("ui-unit-atk").textContent = unit.spec.atk;
         document.getElementById("ui-unit-def").textContent = unit.spec.def;
         document.getElementById("ui-unit-spd").textContent = unit.spec.spd;
         document.getElementById("ui-unit-move").textContent = (Game.MOVE_CLASS_LABELS[unit.spec.moveClass] || "") + " • " + unit.spec.vision + "m";
-        document.getElementById("ui-unit-status").textContent = unit.status;
+        const fMod = (Game.NationSystem && Game.NationSystem.getForestModifiers) ? Game.NationSystem.getForestModifiers(unit) : null;
+        document.getElementById("ui-unit-status").textContent = (fMod && fMod.inForest) ? (unit.status + " • Lợi thế rừng") : unit.status;
 
         if (unit.typeId === "engineer") {
           const field = Game.LogisticsManager.getOilFieldById(unit.assignedOilFieldId);
@@ -564,7 +610,9 @@
       grid.innerHTML = "";
 
       structure.spec.recruits.forEach(uid => {
-        const uspec = Game.getUnitSpec(uid);
+        const uspec = (Game.BuildingManager && Game.BuildingManager.getUnitSpecFor)
+          ? Game.BuildingManager.getUnitSpecFor(uid, structure.faction || "player")
+          : Game.getUnitSpec(uid);
         if (!uspec) return;
         const limInfo = (Game.BuildingManager && Game.BuildingManager.canRecruitUnitType)
           ? Game.BuildingManager.canRecruitUnitType(uid, structure.faction || "player")
@@ -592,6 +640,57 @@
       }
     },
 
+    // G15: Hiển thị bảng điều khiển Trại tập trung quân (thống kê 4 binh chủng, chọn từng nhóm, chọn tất cả & điều quân ra trại)
+    renderCampPanel: function (camp, stats) {
+      const sec = document.getElementById("ui-camp-section");
+      const summary = document.getElementById("ui-camp-summary");
+      const grid = document.getElementById("ui-camp-zones");
+      if (!sec || !grid || !camp || !Game.RallyCampManager) return;
+
+      const st = stats || Game.RallyCampManager.getCampStats(camp);
+      sec.classList.remove("hidden");
+
+      if (summary) {
+        summary.textContent =
+          "Đang đóng: " + st.stationedCount +
+          " • Đang về: " + st.inboundCount +
+          " • Sức chứa: " + st.totalOccupied + "/" + st.totalCap;
+      }
+
+      const sig = camp.id + "|" +
+        st.byZone.infantry.stationed + "," + st.byZone.infantry.inbound + "|" +
+        st.byZone.vehicle.stationed  + "," + st.byZone.vehicle.inbound  + "|" +
+        st.byZone.air.stationed      + "," + st.byZone.air.inbound      + "|" +
+        st.byZone.special.stationed  + "," + st.byZone.special.inbound;
+      if (this._lastCampPanelSig === sig && grid.children.length === 4) return;
+      this._lastCampPanelSig = sig;
+
+      const zones = [
+        { key: "infantry", label: "Bộ binh" },
+        { key: "vehicle",  label: "Xe cơ giới" },
+        { key: "air",      label: "Không quân" },
+        { key: "special",  label: "Đặc biệt" }
+      ];
+
+      grid.innerHTML = "";
+      zones.forEach(z => {
+        const zs = st.byZone[z.key];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "camp-zone-btn" + (zs.stationed > 0 ? " has-troops" : "");
+        const inTag = zs.inbound > 0 ? (" (+" + zs.inbound + ")") : "";
+        btn.innerHTML =
+          '<span>' + z.label + '</span>' +
+          '<span class="camp-zone-count">' + zs.stationed + '/' + zs.cap + inTag + '</span>';
+        btn.title = "Chọn toàn bộ " + z.label + " đang đóng trong " + camp.name;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          Game.RallyCampManager.selectUnitsInCamp(camp, z.key);
+        });
+        grid.appendChild(btn);
+      });
+    },
+
     showToast: function (msg, isError) {
       const el = document.getElementById("toast-message");
       el.textContent = msg;
@@ -605,7 +704,6 @@
     bindEvents: function () {
       const SimState = Game.SimState;
       const speedButtons = document.querySelectorAll(".speed-btn");
-      const btnTactical = document.getElementById("btn-tactical");
       const btnFocusHQ = document.getElementById("btn-focus-hq");
       const btnQuality = document.getElementById("btn-quality");
       const btnSound = document.getElementById("btn-sound");
@@ -748,7 +846,10 @@
       });
 
       if (btnNewMatch) {
-        btnNewMatch.addEventListener("click", () => Game.MatchManager.startNewMatch());
+        btnNewMatch.addEventListener("click", () => {
+          if (Game.MenuController && Game.MenuController.showNationSelect) Game.MenuController.showNationSelect();
+          else Game.MatchManager.startNewMatch();
+        });
       }
 
       if (btnFocusHQ) {
@@ -807,13 +908,6 @@
         });
       });
 
-      btnTactical.addEventListener("click", () => {
-        SimState.showTactical = !SimState.showTactical;
-        Game.TerrainBuilder.setTacticalVisible(SimState.showTactical);
-        btnTactical.textContent = "Lớp chiến thuật: " + (SimState.showTactical ? "Bật" : "Tắt");
-        btnTactical.classList.toggle("active", SimState.showTactical);
-      });
-
       btnQuality.addEventListener("click", () => {
         const order = ["high", "medium", "low"];
         const labels = { high: "Cao", medium: "Trung bình", low: "Thấp" };
@@ -860,6 +954,27 @@
         }
       });
       document.getElementById("btn-unit-delete").addEventListener("click", () => Game.UnitManager.deleteSelectedUnits());
+
+      const btnCampSelectAll = document.getElementById("btn-camp-select-all");
+      if (btnCampSelectAll) {
+        btnCampSelectAll.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const b = Game.UnitManager && Game.UnitManager.selectedBuilding;
+          if (b && b.typeId === "rally_camp" && Game.RallyCampManager) {
+            Game.RallyCampManager.selectUnitsInCamp(b, null);
+          }
+        });
+      }
+      const btnCampDeployAll = document.getElementById("btn-camp-deploy-all");
+      if (btnCampDeployAll) {
+        btnCampDeployAll.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const b = Game.UnitManager && Game.UnitManager.selectedBuilding;
+          if (b && b.typeId === "rally_camp" && Game.RallyCampManager) {
+            Game.RallyCampManager.deployUnitsOutOfCamp(b, null);
+          }
+        });
+      }
 
       window.addEventListener("keydown", (e) => {
         if (e.code === "Space") {

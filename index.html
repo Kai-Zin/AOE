@@ -38,11 +38,15 @@
         <div class="map-selector-grid">
           <button type="button" class="map-choice-btn active" data-map="desert_front">
             <b>DESERT FRONT</b>
-            <span>Sa Mạc & Nhà Bỏ Hoang (G9)</span>
+            <span>Sa Mạc &amp; Thị Trấn Sân Trong</span>
+          </button>
+          <button type="button" class="map-choice-btn" data-map="frozen_front">
+            <b>MẶT TRẬN TUYẾT</b>
+            <span>3 Cầu, Núi Băng &amp; Chiến Hào</span>
           </button>
           <button type="button" class="map-choice-btn" data-map="green_valley">
             <b>THUNG LŨNG SÔNG XANH</b>
-            <span>Bản đồ Đồng Bằng &amp; Rừng</span>
+            <span>Đồng Bằng &amp; Rừng Rậm</span>
           </button>
         </div>
       </div>
@@ -50,6 +54,33 @@
         <button class="overlay-btn primary hidden" id="btn-menu-continue">Tiếp tục trận đã lưu</button>
         <button class="overlay-btn primary" id="btn-menu-start">Bắt đầu trận mới</button>
         <button class="overlay-btn" id="btn-menu-guide">Hướng dẫn chơi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MÀN HÌNH CHỌN QUỐC GIA & PHE PHÁI (G16) -->
+  <div id="nation-select-overlay" class="game-overlay hidden">
+    <div class="overlay-card nation-select-card">
+      <div class="ns-header">
+        <div class="ns-title-wrap">
+          <span class="overlay-badge" style="margin-bottom:0;">CHỌN QUỐC GIA &amp; PHE PHÁI</span>
+          <span class="ns-same-warn hidden" id="ns-same-warn">Cùng quốc gia — Tự bật dấu hiệu phân biệt Xanh / Đỏ</span>
+        </div>
+        <div class="ns-faction-tabs">
+          <button type="button" class="ns-tab active player-tab" id="ns-tab-player">Quân ta: <b id="ns-tab-player-name">Việt Nam</b></button>
+          <button type="button" class="ns-tab enemy-tab" id="ns-tab-enemy">AI Địch: <b id="ns-tab-enemy-name">Nga</b></button>
+          <button type="button" class="hud-btn ns-rand-btn" id="btn-ns-random-ai" title="Chọn ngẫu nhiên quốc gia cho AI">Ngẫu nhiên AI</button>
+        </div>
+      </div>
+
+      <div class="ns-body">
+        <div class="ns-list" id="ns-nation-list"></div>
+        <div class="ns-detail" id="ns-nation-detail"></div>
+      </div>
+
+      <div class="ns-footer">
+        <button type="button" class="overlay-btn ns-foot-btn" id="btn-ns-back">Quay lại</button>
+        <button type="button" class="overlay-btn primary ns-foot-btn" id="btn-ns-launch">Vào chiến trường</button>
       </div>
     </div>
   </div>
@@ -79,7 +110,7 @@
         <div class="audio-mixer-title">CÀI ĐẶT ÂM LƯỢNG</div>
         <label class="audio-row"><span>Âm lượng tổng</span><input type="range" id="vol-master" min="0" max="100" value="82" /><b id="vol-master-val">82%</b></label>
         <label class="audio-row"><span>Chiến đấu (Súng/Nổ)</span><input type="range" id="vol-combat" min="0" max="100" value="90" /><b id="vol-combat-val">90%</b></label>
-        <label class="audio-row"><span>Động cơ &amp; Cháy</span><input type="range" id="vol-vehicles" min="0" max="100" value="68" /><b id="vol-vehicles-val">68%</b></label>
+        <label class="audio-row"><span>Động cơ xe</span><input type="range" id="vol-vehicles" min="0" max="100" value="68" /><b id="vol-vehicles-val">68%</b></label>
         <label class="audio-row"><span>Môi trường</span><input type="range" id="vol-ambient" min="0" max="100" value="36" /><b id="vol-ambient-val">36%</b></label>
         <label class="audio-row"><span>Giao diện &amp; Lệnh</span><input type="range" id="vol-ui" min="0" max="100" value="65" /><b id="vol-ui-val">65%</b></label>
       </div>
@@ -126,7 +157,7 @@
   <!-- Thanh điều khiển phía trên -->
   <div class="top-bar">
     <div class="hud-panel map-title-box">
-      <span class="badge-stage">RTS • G9</span>
+      <span class="badge-stage" id="hud-nation-badge">VNM vs RUS</span>
       <div>
         <div class="map-name" id="hud-map-name">DESERT FRONT — Sa Mạc</div>
         <div class="map-sub" id="hq-status-bar">Nhà chính: 2000/2000 HP • Công binh: 4 • Xe dầu: 0</div>
@@ -172,7 +203,6 @@
         <button class="hud-btn active" id="btn-new-match" title="Tạo trận mới với vị trí căn cứ và mỏ dầu ngẫu nhiên">Trận mới</button>
         <button class="hud-btn" id="btn-focus-hq" title="Đưa camera về Nhà chính của bạn">Về Nhà chính</button>
         <button class="hud-btn active" id="btn-sound">Âm thanh: Bật</button>
-        <button class="hud-btn active" id="btn-tactical">Lớp chiến thuật: Bật</button>
         <button class="hud-btn" id="btn-quality">Đồ họa: Cao</button>
         <div class="fps-box" id="fps-counter">60 FPS</div>
       </div>
@@ -246,6 +276,16 @@
       <div class="recruit-grid" id="ui-recruit-grid"></div>
       <div class="recruit-queue-info" id="ui-recruit-queue"></div>
     </div>
+    <!-- Khu vực điều khiển Trại tập trung quân (G15) -->
+    <div class="camp-section hidden" id="ui-camp-section">
+      <div class="camp-summary-bar" id="ui-camp-summary">Đang đóng: 0 • Đang về: 0 • Sức chứa: 0/20</div>
+      <div class="camp-zone-title">Chọn theo binh chủng:</div>
+      <div class="camp-zone-grid" id="ui-camp-zones"></div>
+      <div class="camp-actions-row">
+        <button type="button" class="hud-btn camp-act-btn" id="btn-camp-select-all">Chọn toàn bộ quân</button>
+        <button type="button" class="hud-btn action-launch camp-act-btn" id="btn-camp-deploy-all">Điều quân ra trại</button>
+      </div>
+    </div>
     <div class="unit-actions" id="ui-actions-row">
       <button class="hud-btn" id="btn-unit-zoom">Zoom gần</button>
       <button class="hud-btn action-launch hidden" id="btn-unit-action">Hành động</button>
@@ -313,6 +353,7 @@
   <script src="./js/map/terrainBuilder.js"></script>
   <script src="./js/map/propsBuilder.js"></script>
   <script src="./js/effects/effectsManager.js"></script>
+  <script src="./js/rts/nationCatalog.js"></script>
   <script src="./js/units/unitCatalog.js"></script>
   <script src="./js/models/modelFactory.js"></script>
   <script src="./js/rts/navigation.js"></script>
@@ -321,6 +362,7 @@
   <script src="./js/rts/logisticsManager.js"></script>
   <script src="./js/rts/buildingCatalog.js"></script>
   <script src="./js/rts/buildingManager.js"></script>
+  <script src="./js/rts/rallyCampManager.js"></script>
   <script src="./js/rts/combatManager.js"></script>
   <script src="./js/rts/squadManager.js"></script>
   <script src="./js/rts/matchManager.js"></script>

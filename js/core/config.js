@@ -9,10 +9,12 @@
     TERRAIN_SEGMENTS: 220,    // Giữ mượt FPS trên Chrome
     WATER_LEVEL: -1.35,
     GRID_CELL: 12,
-    CAMERA_PITCH: 50 * Math.PI / 180,
-    MIN_ZOOM: 42,
-    MAX_ZOOM: 260,            // Giới hạn zoom xa để quân và công trình luôn nhìn rõ, không bị quá nhỏ
-    DEFAULT_ZOOM: 115,
+    CAMERA_FOV: 26,                  // Ống kính tele giả trực giao kiểu Defilade (giảm méo phối cảnh, cực sắc nét)
+    CAMERA_PITCH: 44 * Math.PI / 180,// Góc nghiêng 44° phô bày chiều cao kiến trúc, tháp pháo & bóng đổ dài
+    CAMERA_YAW: 35 * Math.PI / 180,  // Góc xoay chéo Isometric 35° chuẩn sa bàn chiến thuật
+    MIN_ZOOM: 72,
+    MAX_ZOOM: 420,                   // Tương đương tầm bao quát cũ nhưng ở góc tele 26° cực sắc nét
+    DEFAULT_ZOOM: 190,
 
     // Cấu hình trận đấu RTS
     RTS: {
@@ -66,6 +68,23 @@
       MAX_ENGINEERS: 5,
       MAX_OIL_TRUCKS: 2,
       MAX_SUPPLY_DEPOTS: 2
+    },
+
+    // Cấu hình Hệ thống Trại tập trung quân (G15)
+    RALLY_CAMP: {
+      HALF_W: 38,
+      HALF_D: 34,
+      GATE_HALF_W: 11,
+      GATE_OUTSIDE_Z: 42,
+      IDLE_RETURN_MIN_SEC: 180,  // 3 phút không giao tranh
+      IDLE_RETURN_MAX_SEC: 240,  // 4 phút không giao tranh
+      RETRY_COOLDOWN_SEC: 30,
+      CAPACITY: {
+        infantry: 8,
+        vehicle:  6,
+        air:      4,
+        special:  2
+      }
     }
   };
 
@@ -73,8 +92,9 @@
     paused: false,
     speed: 1,
     elapsedTime: 0,
-    showTactical: true,
     mapId: "desert_front",
+    playerNation: "vietnam",
+    enemyNation: "russia",
     qualityLevel: "high",
     highQuality: true,
     boxSelectMode: false // Mặc định chuột trái là KÉO BẢN ĐỒ (Shift+Kéo hoặc bật nút để Quét chọn)

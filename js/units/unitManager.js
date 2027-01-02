@@ -441,8 +441,15 @@
     },
 
     spawnUnit: function (typeId, x, z, faction, silent) {
-      const spec = Game.getUnitSpec(typeId);
-      if (!spec) return null;
+      const fac = faction || "player";
+      const baseSpec = Game.getUnitSpec(typeId);
+      if (!baseSpec) return null;
+      const spec = (Game.NationSystem && Game.NationSystem.getModifiedUnitSpec)
+        ? Game.NationSystem.getModifiedUnitSpec(baseSpec, fac)
+        : baseSpec;
+      const nationId = (Game.NationSystem && Game.NationSystem.getFactionNationId)
+        ? Game.NationSystem.getFactionNationId(fac)
+        : "vietnam";
 
       if (!silent) {
         const check = Game.Navigation.canMoveTo(spec.moveClass, x, z);
@@ -453,7 +460,7 @@
         }
       }
 
-      const model = Game.ModelFactory.createModel(typeId);
+      const model = Game.ModelFactory.createModel(typeId, fac, nationId);
       const groundY = Game.MapData.isOnBridge(x, z)
         ? Game.MapData.getBridgeDeckY(x, z)
         : Math.max(Game.MapData.getTerrainHeight(x, z), Game.CONFIG.WATER_LEVEL);
@@ -507,7 +514,8 @@
       const unit = {
         id: this.nextId++,
         typeId: typeId,
-        faction: faction || "player",
+        faction: fac,
+        nationId: nationId,
         spec: spec,
         mesh: model,
         selRing: selRing,
@@ -560,7 +568,18 @@
         progressTimer: 0,
         rerouteCooldown: 0,
         animPhase: Math.random() * Math.PI * 2,
-        recoilTimer: 0
+        recoilTimer: 0,
+        // Trạng thái Trại tập trung quân (G15)
+        campId: null,
+        campZone: null,
+        campSlot: -1,
+        campSlotPos: null,
+        campState: "none",       // none | rallying | returning | stationed
+        idleWaitTimer: 0,
+        campReturnDelay: 180 + ((this.nextId * 17) % 61), // 3–4 phút (180–240s)
+        lastCombatTime: 0,
+        hasHadActivity: false,
+        campRetryCooldown: 0
       };
 
       model.userData.unitRef = unit;
@@ -613,7 +632,7 @@
         const cx = sx / this.selectedUnits.length;
         const cz = sz / this.selectedUnits.length;
         const dCam = Math.hypot(cx - Game.CameraController.target.x, cz - Game.CameraController.target.z);
-        if (dCam > Game.CameraController.zoom * 0.55) {
+        if (dCam > Game.CameraController.zoom * 0.34) {
           Game.CameraController.jumpTo(cx, cz);
         }
       }
@@ -722,6 +741,7 @@
         return { ok: false, reason: u.spec.name + " đã hết đạn, đang quay về sân bay tiếp tế." };
       }
 
+      if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
       u.attackTarget = target;
       u.missionCenter = { x: target.x, z: target.z };
       u.lastKnownTargetPos = { x: target.x, z: target.z };
@@ -787,11 +807,12 @@
           continue;
         }
 
+        if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
         u.attackTarget = target;
         u.path = [];
         u.moveTarget = null;
         u.stuckTimer = 0;
-        u.status = "Tấn công " + targetLabel;
+        u.status = "Đang giao tranh (" + targetLabel + ")";
         atkCount++;
       }
 
@@ -864,13 +885,28 @@
         return this.issueAttackOrder(nearEnemy, nearEnemy.spec.name);
       }
 
+      // G15: Chuột phải / chạm vào Trại tập trung đã hoàn thành của phe ta -> Điều các đơn vị đang chọn vào đóng tại Trại này!
+      if (targetBld && targetBld.faction === "player" && targetBld.typeId === "rally_camp" && targetBld.state === "completed") {
+        if (Game.RallyCampManager && Game.RallyCampManager.orderUnitsToCamp) {
+          const sentToCamp = Game.RallyCampManager.orderUnitsToCamp(this.selectedUnits, targetBld);
+          if (sentToCamp > 0) {
+            if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(targetBld.x, targetBld.z, 0x7be884);
+            Game.SoundManager.playMoveOrder(this.selectedUnits[0].spec.cat);
+            Game.HudController.showToast("Đã điều " + sentToCamp + " đơn vị về " + targetBld.name + ".", false);
+            Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
+            return true;
+          }
+        }
+      }
+
       // Kiểm tra Công trường đang xây -> Điều Công binh đến thi công
       if (targetBld && targetBld.faction === "player" && targetBld.state !== "completed") {
         let builtAny = false;
         for (let i = 0; i < this.selectedUnits.length; i++) {
           const u = this.selectedUnits[i];
-          if (u.typeId === "engineer" && Game.BuildingManager.assignEngineerToBuilding(u, targetBld)) {
-            builtAny = true;
+          if (u.typeId === "engineer") {
+            if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
+            if (Game.BuildingManager.assignEngineerToBuilding(u, targetBld)) builtAny = true;
           }
         }
         if (builtAny) {
@@ -888,8 +924,10 @@
         for (let i = 0; i < this.selectedUnits.length; i++) {
           const u = this.selectedUnits[i];
           if (u.typeId === "engineer") {
+            if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
             if (Game.LogisticsManager.assignEngineerToField(u, oil)) assignedAny = true;
           } else if (u.typeId === "oil_truck") {
+            if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
             if (Game.LogisticsManager.assignTruckToField(u, oil)) assignedAny = true;
           }
         }
@@ -923,16 +961,17 @@
             lastError = u.spec.name + " đang tiếp tế tại sân bay, vui lòng chờ xong.";
             continue;
           }
+          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.missionCenter = { x: wx, z: wz };
           u.missionTimer = u.typeId === "fighter_jet" ? 16.0 : 20.0;
           u.attackTarget = null;
           if (u.airState === "parked") {
             u.airState = "taking_off";
-            u.status = "Đang cất cánh";
+            u.status = "Đang hành quân";
             if (Game.SoundManager && Game.SoundManager.playAircraftTakeoff) Game.SoundManager.playAircraftTakeoff(u.typeId === "fighter_jet", u);
           } else {
             u.airState = "en_route";
-            u.status = "Đang bay tới khu vực tác chiến";
+            u.status = "Đang hành quân";
           }
           movedAny = true;
           continue;
@@ -952,6 +991,7 @@
             lastError = "Không tìm được đường di chuyển hợp lệ cho Bệ phòng không.";
             continue;
           }
+          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.attackTarget = null;
           if (u.aaState === "deployed" || u.aaState === "deploying") {
             u.aaState = "packing";
@@ -1002,6 +1042,7 @@
           continue;
         }
 
+        if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
         u.attackTarget = null;
         u.path = path;
         u.moveTarget = path[0];
@@ -1009,7 +1050,7 @@
         u.progressTimer = 0;
         u.lastCheckX = u.x;
         u.lastCheckZ = u.z;
-        u.status = "Đang di chuyển";
+        u.status = "Đang hành quân";
         movedAny = true;
       }
 
@@ -1160,6 +1201,7 @@
       if (!unit) return;
       const scene = Game.Engine.scene;
       Game.LogisticsManager.onUnitRemoved(unit);
+      if (Game.RallyCampManager && Game.RallyCampManager.onUnitRemoved) Game.RallyCampManager.onUnitRemoved(unit);
       if (Game.SquadManager) Game.SquadManager.onUnitRemoved(unit);
 
       // G7: Nếu bị tiêu diệt trong chiến đấu -> giữ lại mô hình làm xác xe cháy hoặc bộ binh ngã xuống
@@ -1196,6 +1238,7 @@
       for (let i = 0; i < this.selectedUnits.length; i++) {
         const u = this.selectedUnits[i];
         Game.LogisticsManager.onUnitRemoved(u);
+        if (Game.RallyCampManager && Game.RallyCampManager.onUnitRemoved) Game.RallyCampManager.onUnitRemoved(u);
         if (Game.SquadManager) Game.SquadManager.onUnitRemoved(u);
         const idx = this.units.indexOf(u);
         if (idx !== -1) {
@@ -1217,16 +1260,16 @@
       if (this.selectedUnits.length > 0) {
         const u = this.selectedUnits[0];
         Game.CameraController.jumpTo(u.x, u.z);
-        Game.CameraController.desiredZoom = Math.max(Game.CONFIG.MIN_ZOOM, u.spec.radius * 8.0);
+        Game.CameraController.desiredZoom = Math.max(Game.CONFIG.MIN_ZOOM, u.spec.radius * 13.0);
       } else if (this.selectedHQ) {
         Game.CameraController.jumpTo(this.selectedHQ.x, this.selectedHQ.z);
-        Game.CameraController.desiredZoom = 68;
+        Game.CameraController.desiredZoom = 118;
       } else if (this.selectedOilField) {
         Game.CameraController.jumpTo(this.selectedOilField.x, this.selectedOilField.z);
-        Game.CameraController.desiredZoom = 60;
+        Game.CameraController.desiredZoom = 104;
       } else if (this.selectedBuilding) {
         Game.CameraController.jumpTo(this.selectedBuilding.x, this.selectedBuilding.z);
-        Game.CameraController.desiredZoom = 65;
+        Game.CameraController.desiredZoom = 112;
       }
     },
 
@@ -1326,6 +1369,11 @@
           for (let j = i + 1; j < len; j++) {
             const b = this.units[j];
             if (b.spec.domain !== a.spec.domain) continue;
+            // Hai đơn vị đang đỗ đúng ô riêng biệt trong cùng Trại tập trung -> giữ nguyên hàng lối ngay ngắn, không xô lệch
+            if (a.campState === "stationed" && b.campState === "stationed" && a.campId && a.campId === b.campId &&
+                (a.campZone !== b.campZone || a.campSlot !== b.campSlot)) {
+              continue;
+            }
             const bBridge = Nav && Nav.getBridgeCorridorAt ? Nav.getBridgeCorridorAt(b.x, b.z, 12) : null;
             const onBridgeZone = !!(aBridge || bBridge);
 
@@ -1362,8 +1410,8 @@
                 nz /= nLen;
               }
 
-              const aFixed = (a.spec.spd <= 0) || (a.typeId === "fixed_aa" && !a.moveTarget);
-              const bFixed = (b.spec.spd <= 0) || (b.typeId === "fixed_aa" && !b.moveTarget);
+              const aFixed = (a.spec.spd <= 0) || (a.typeId === "fixed_aa" && !a.moveTarget) || (a.campState === "stationed");
+              const bFixed = (b.spec.spd <= 0) || (b.typeId === "fixed_aa" && !b.moveTarget) || (b.campState === "stationed");
 
               if (!aFixed && !bFixed) {
                 // Nếu 1 đơn vị đang di chuyển gặp 1 đơn vị đứng yên trên cầu -> đơn vị đứng yên nhường đường mạnh hơn
@@ -1402,6 +1450,8 @@
 
           for (let s = 0; s < structures.length; s++) {
             const st = structures[s];
+            // G15: Khuôn viên Trại tập trung đã hoàn thành cho phép quân đi vào đường nội bộ & bãi đỗ
+            if (st.typeId === "rally_camp" && st.state === "completed") continue;
             const minS = (st.radius || 14) + rU * 0.72;
             const dx = u.x - st.x;
             const dz = u.z - st.z;
@@ -1492,8 +1542,13 @@
         }
         if (u.y >= targetCruiseY) {
           u.y = targetCruiseY;
-          u.airState = "en_route";
-          u.status = "Đang bay tới khu vực tác chiến";
+          if ((u.campState === "rallying" || u.campState === "returning") && u.campSlotPos) {
+            u.airState = "camp_ferry";
+            u.status = (u.campState === "rallying") ? "Đang tập trung" : "Đang trở về trại";
+          } else {
+            u.airState = "en_route";
+            u.status = "Đang hành quân";
+          }
         }
         u.mesh.position.set(u.x, u.y, u.z);
         u.selRing.position.set(u.x, groundY + 0.35, u.z);
@@ -1592,8 +1647,46 @@
         if (u.y <= parkedY) {
           u.y = parkedY;
           u.airState = "resupplying";
-          u.resupplyTimer = 8.0;
-          u.status = "Đang tiếp tế (8.0s)";
+          u.resupplyTimer = (Game.NationSystem && Game.NationSystem.getAirResupplyTime)
+            ? Game.NationSystem.getAirResupplyTime(8.0, u.faction)
+            : 8.0;
+          u.status = "Đang tiếp tế (" + u.resupplyTimer.toFixed(1) + "s)";
+        }
+      } else if (u.airState === "camp_ferry") {
+        // Nếu hết đạn trên đường về trại -> bắt buộc về Sân bay tiếp tế (Trại KHÔNG thay thế Sân bay!)
+        if (u.ammo <= 0 || !u.campSlotPos) {
+          if (Game.RallyCampManager) Game.RallyCampManager.releaseUnitSlot(u);
+          u.airState = "returning";
+          u.status = "Hết đạn — Quay về sân bay tiếp tế";
+        } else {
+          const distC = steerTowards(u.campSlotPos.x, u.campSlotPos.z, 0.95);
+          u.y += (targetCruiseY - u.y) * Math.min(1, simDt * 3);
+          if (distC < 10) {
+            u.airState = "camp_landing";
+            u.status = "Đang hạ cánh vào trại";
+          }
+        }
+      } else if (u.airState === "camp_landing") {
+        if (!u.campSlotPos) {
+          u.airState = "returning";
+        } else {
+          u.x += (u.campSlotPos.x - u.x) * Math.min(1, simDt * 4.2);
+          u.z += (u.campSlotPos.z - u.z) * Math.min(1, simDt * 4.2);
+          u.y -= 13 * simDt;
+          u.mesh.rotation.z *= 0.82;
+          let yDiff = (u.campSlotPos.yaw || Math.PI / 2) - u.mesh.rotation.y;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          u.mesh.rotation.y += yDiff * Math.min(1, simDt * 4);
+          if (u.y <= parkedY) {
+            u.x = u.campSlotPos.x;
+            u.z = u.campSlotPos.z;
+            u.y = parkedY;
+            u.airState = "parked";
+            u.campState = "stationed";
+            u.idleWaitTimer = 0;
+            u.status = "Đang nghỉ tại trại";
+          }
         }
       } else if (u.airState === "resupplying") {
         u.resupplyTimer -= simDt;
@@ -1825,7 +1918,10 @@
                 }
               }
             } else {
-              const realStep = previewStep * (check.speedMult || 1.0);
+              const forestMod = (Game.NationSystem && Game.NationSystem.getForestModifiers)
+                ? Game.NationSystem.getForestModifiers(u)
+                : { speedMult: 1.0 };
+              const realStep = previewStep * (check.speedMult || 1.0) * (forestMod.speedMult || 1.0);
               u.x += (dx / dist) * realStep;
               u.z += (dz / dist) * realStep;
               this.clampOnBridgeDeck(u);
@@ -1964,6 +2060,18 @@
               rig.torsoGroup.position.y = 0.74;
               rig.torsoGroup.rotation.x = 0.12 - kick * 0.45;
               if (rig.head) rig.head.rotation.y *= 0.85;
+            } else if (u.campState === "stationed") {
+              // G15: Hoạt ảnh sinh hoạt nhẹ khi nghỉ ngơi trong Trại tập trung (hạ súng thoải mái, quay đầu trò chuyện, nhún chân nhẹ)
+              const restWave = Math.sin(ph * 0.75);
+              const chatWave = Math.sin(ph * 0.55 + s * 1.7);
+              rig.root.position.y += (0 - rig.root.position.y) * Math.min(1, simDt * 6);
+              rig.leftLeg.rotation.x = restWave * 0.08;
+              rig.rightLeg.rotation.x = -restWave * 0.08;
+              rig.leftArm.rotation.x = -0.10 + chatWave * 0.14;
+              rig.rightArm.rotation.x += (0.08 - rig.rightArm.rotation.x) * Math.min(1, simDt * 5);
+              rig.torsoGroup.position.y = 0.76 + Math.sin(ph * 1.1) * 0.032;
+              rig.torsoGroup.rotation.x = restWave * 0.04;
+              if (rig.head) rig.head.rotation.y = chatWave * 0.52;
             } else {
               // Đứng nghỉ tự nhiên: hít thở nhẹ + quay đầu quan sát xung quanh
               rig.root.position.y += (0 - rig.root.position.y) * Math.min(1, simDt * 6);
@@ -1978,14 +2086,19 @@
           }
         }
 
-        // G9: Hoạt ảnh phương tiện cơ giới (bánh xe/xích, bụi cát, vệt xích đúng hướng, giảm xóc, tháp pháo xoay, nòng nâng hạ & giật lùi)
-        if (anim.wheels && anim.wheels.length > 0 && isMovingNow) {
-          if (Math.random() < simDt * 4.2 && Game.EffectsManager) {
-            if (Game.EffectsManager.spawnSandDustKick) Game.EffectsManager.spawnSandDustKick(u.x, u.y, u.z);
-            if (Math.random() < 0.42 && Game.EffectsManager.spawnBattleScar) {
-              Game.EffectsManager.spawnBattleScar(u.x, u.z, u.spec.radius * 0.34, true, u.mesh.rotation.y);
+        // G13-Step2: Vệt xích / bánh xe cong mượt liên tục trên cát/đất + bụi cát + quay bánh xe
+        const isGroundVehicle = (u.spec.domain === "land" && u.spec.cat !== "infantry" && u.typeId !== "fixed_aa");
+        if (isGroundVehicle && isMovingNow && movedDistThisFrame > 0.005) {
+          if (Game.EffectsManager) {
+            if (Game.EffectsManager.recordVehicleTrack) Game.EffectsManager.recordVehicleTrack(u);
+            if (Math.random() < simDt * 4.0 && Game.EffectsManager.spawnSandDustKick) {
+              Game.EffectsManager.spawnSandDustKick(u.x, u.y, u.z);
             }
           }
+        } else if (isGroundVehicle && !isMovingNow) {
+          u._trackState = null;
+        }
+        if (anim.wheels && anim.wheels.length > 0 && isMovingNow) {
           const wheelRot = movedDistThisFrame * 0.55;
           for (let w = 0; w < anim.wheels.length; w++) {
             anim.wheels[w].rotation.x += wheelRot;

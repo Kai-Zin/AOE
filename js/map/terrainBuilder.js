@@ -9,8 +9,6 @@
     waterNormalTex: null,
     terrainBumpTex: null,
     terrainDetailTex: null,
-    tacticalGroup: null,
-    objectiveRings: [],
     clouds: [],
     dustSystem: null,
     smokePlumes: [],
@@ -22,8 +20,10 @@
       this.rebuildForMap();
     },
 
-    // Tạo texture chi tiết & bump map thủ tục cho địa hình (cát gợn sóng / cỏ đất đá)
-    createTerrainTextures: function (isDesert) {
+    // Tạo texture chi tiết & bump map thủ tục cho địa hình (cát gợn sóng / tuyết gió thổi / cỏ đất đá)
+    createTerrainTextures: function (mapId) {
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
       const size = 256;
       const cDiff = document.createElement("canvas");
       cDiff.width = size; cDiff.height = size;
@@ -53,6 +53,17 @@
             imgD.data[i] = Math.min(255, shade + 4);
             imgD.data[i + 1] = Math.min(255, shade);
             imgD.data[i + 2] = Math.max(0, shade - 6);
+            imgD.data[i + 3] = 255;
+
+            imgB.data[i] = imgB.data[i + 1] = imgB.data[i + 2] = Math.max(0, Math.min(255, bump));
+            imgB.data[i + 3] = 255;
+          } else if (isFrozen) {
+            // Vân tuyết gió thổi (sastrugi) + tinh thể băng mịn
+            const bump = Math.floor(110 + n1 * 72 + gVal * 48);
+            const shade = Math.floor(236 + (n1 - 0.5) * 16 + (gVal - 0.5) * 18);
+            imgD.data[i] = Math.max(0, Math.min(255, shade - 3));
+            imgD.data[i + 1] = Math.max(0, Math.min(255, shade));
+            imgD.data[i + 2] = Math.min(255, shade + 5);
             imgD.data[i + 3] = 255;
 
             imgB.data[i] = imgB.data[i + 1] = imgB.data[i + 2] = Math.max(0, Math.min(255, bump));
@@ -119,7 +130,6 @@
       if (this.terrainBumpTex) { this.terrainBumpTex.dispose(); this.terrainBumpTex = null; }
       if (this.terrainDetailTex) { this.terrainDetailTex.dispose(); this.terrainDetailTex = null; }
       if (this.waterNormalTex) { this.waterNormalTex.dispose(); this.waterNormalTex = null; }
-      if (this.tacticalGroup) { scene.remove(this.tacticalGroup); this.tacticalGroup = null; }
       if (this.dustSystem) { scene.remove(this.dustSystem); this.dustSystem = null; }
       for (let i = 0; i < this.clouds.length; i++) scene.remove(this.clouds[i].group);
       this.clouds = [];
@@ -137,10 +147,8 @@
 
       this.terrainMesh = this.buildTerrain();
       this.waterMesh = this.buildWater();
-      this.buildTacticalOverlays();
       this.buildClouds();
       this.buildBattlefieldAtmosphere();
-      this.setTacticalVisible(Game.SimState.showTactical);
     },
 
     buildTerrain: function () {
@@ -161,16 +169,18 @@
       const count = pos.count;
       const colors = new Float32Array(count * 3);
 
-      const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
-      const cWaterBed     = new THREE.Color(isDesert ? 0x3b3324 : 0x182120);
-      const cMudBank      = new THREE.Color(isDesert ? 0x806745 : 0x423d33);
-      const cBaseDeep     = new THREE.Color(isDesert ? 0xc09e68 : 0x2c3821); // Cát vàng nâu / Cỏ ô-liu sâu
-      const cBaseMid      = new THREE.Color(isDesert ? 0xd9be8a : 0x3a472b); // Cát vàng nhạt / Cỏ ô-liu trung
-      const cDryPatch     = new THREE.Color(isDesert ? 0x9c7b4f : 0x4c4437); // Đất khô nứt nẻ / Đất nâu
-      const cRockMain     = new THREE.Color(isDesert ? 0x85684a : 0x485052); // Núi đá sa mạc / Đá xám xanh
-      const cRockDark     = new THREE.Color(isDesert ? 0x57412d : 0x2c3234); // Vách đá sẫm
-      const cRoadMain     = new THREE.Color(isDesert ? 0x786144 : 0x2e3131); // Lòng đường
-      const cRoadShoulder = new THREE.Color(isDesert ? 0x947956 : 0x4f4739); // Mép đường đất bám bụi
+      const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
+      const cWaterBed     = new THREE.Color(isDesert ? 0x3b3324 : (isFrozen ? 0x1b2b36 : 0x182120));
+      const cMudBank      = new THREE.Color(isDesert ? 0x806745 : (isFrozen ? 0x6f7e8d : 0x423d33));
+      const cBaseDeep     = new THREE.Color(isDesert ? 0xcba66e : (isFrozen ? 0xc7d3df : 0x2c3821)); // Cát vàng / Tuyết bóng xanh / Cỏ ô-liu
+      const cBaseMid      = new THREE.Color(isDesert ? 0xe4c694 : (isFrozen ? 0xe4ecf2 : 0x3b482c)); // Cát sáng / Tuyết trắng nắng đông / Cỏ trung
+      const cDryPatch     = new THREE.Color(isDesert ? 0xb08a57 : (isFrozen ? 0x9aa7b3 : 0x4c4437)); // Cát khô / Mảng tuyết xám băng / Đất nâu
+      const cRockMain     = new THREE.Color(isDesert ? 0x8d6e4e : (isFrozen ? 0x49535e : 0x485052)); // Núi sa mạc / Đá phiến băng / Đá xám
+      const cRockDark     = new THREE.Color(isDesert ? 0x5c442e : (isFrozen ? 0x252c34 : 0x2c3234)); // Vách đá sẫm
+      const cRoadMain     = new THREE.Color(isDesert ? 0xb28d5b : (isFrozen ? 0x59524b : 0x2e3131)); // Đường cát / Đường bùn đông cứng / Đường nhựa
+      const cRoadShoulder = new THREE.Color(isDesert ? 0xc9a573 : (isFrozen ? 0x929aa1 : 0x4f4739)); // Mép đường
       const tmp = new THREE.Color();
 
       for (let i = 0; i < count; i++) {
@@ -227,7 +237,7 @@
       geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
 
-      const texPack = this.createTerrainTextures(isDesert);
+      const texPack = this.createTerrainTextures(mapId);
       this.terrainDetailTex = texPack.diffTex;
       this.terrainBumpTex = texPack.bumpTex;
 
@@ -235,9 +245,9 @@
         vertexColors: true,
         map: this.terrainDetailTex,
         bumpMap: this.terrainBumpTex,
-        bumpScale: isDesert ? 0.65 : 0.55,
-        roughness: isDesert ? 0.96 : 0.94,
-        metalness: 0.02
+        bumpScale: isDesert ? 0.46 : (isFrozen ? 0.34 : 0.50),
+        roughness: isDesert ? 0.96 : (isFrozen ? 0.88 : 0.94),
+        metalness: isFrozen ? 0.04 : 0.02
       });
 
       const mesh = new THREE.Mesh(geo, mat);
@@ -250,20 +260,22 @@
     buildWater: function () {
       const CONFIG = Game.CONFIG;
       const scene = Game.Engine.scene;
-      const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
+      const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
 
       this.waterNormalTex = this.createWaterBumpTexture();
       const waterGeo = new THREE.PlaneGeometry(CONFIG.WORLD_SIZE, CONFIG.WORLD_SIZE, 64, 64);
       waterGeo.rotateX(-Math.PI / 2);
 
       const waterMat = new THREE.MeshStandardMaterial({
-        color: isDesert ? 0x2a4d52 : 0x1d3136,
+        color: isDesert ? 0x2a4d52 : (isFrozen ? 0x2b556b : 0x1d3136),
         bumpMap: this.waterNormalTex,
-        bumpScale: 0.28,
-        roughness: 0.26,
-        metalness: 0.28,
+        bumpScale: isFrozen ? 0.16 : 0.28,
+        roughness: isFrozen ? 0.16 : 0.26,
+        metalness: isFrozen ? 0.38 : 0.28,
         transparent: true,
-        opacity: 0.91
+        opacity: isFrozen ? 0.94 : 0.91
       });
       const waterMesh = new THREE.Mesh(waterGeo, waterMat);
       waterMesh.position.y = CONFIG.WATER_LEVEL;
@@ -272,117 +284,18 @@
       return waterMesh;
     },
 
-    buildTacticalOverlays: function () {
-      const CONFIG = Game.CONFIG;
-      const MapData = Game.MapData;
-      const scene = Game.Engine.scene;
-
-      this.tacticalGroup = new THREE.Group();
-      scene.add(this.tacticalGroup);
-      this.objectiveRings = [];
-
-      const half = CONFIG.PLAYABLE_SIZE / 2;
-      const borderPts = [];
-      const steps = 90;
-      for (let i = 0; i <= steps; i++) {
-        const t = -half + (i / steps) * CONFIG.PLAYABLE_SIZE;
-        borderPts.push(new THREE.Vector3(t, MapData.getTerrainHeight(t, -half) + 0.65, -half));
-      }
-      for (let i = 0; i <= steps; i++) {
-        const t = -half + (i / steps) * CONFIG.PLAYABLE_SIZE;
-        borderPts.push(new THREE.Vector3(half, MapData.getTerrainHeight(half, t) + 0.65, t));
-      }
-      for (let i = 0; i <= steps; i++) {
-        const t = half - (i / steps) * CONFIG.PLAYABLE_SIZE;
-        borderPts.push(new THREE.Vector3(t, MapData.getTerrainHeight(t, half) + 0.65, half));
-      }
-      for (let i = 0; i <= steps; i++) {
-        const t = half - (i / steps) * CONFIG.PLAYABLE_SIZE;
-        borderPts.push(new THREE.Vector3(-half, MapData.getTerrainHeight(-half, t) + 0.65, t));
-      }
-
-      const borderGeo = new THREE.BufferGeometry().setFromPoints(borderPts);
-      const borderLine = new THREE.Line(
-        borderGeo,
-        new THREE.LineBasicMaterial({ color: 0x9c8f68, transparent: true, opacity: 0.42 })
-      );
-      this.tacticalGroup.add(borderLine);
-
-      const addRectZone = (zone, hexColor) => {
-        const segX = 28;
-        const segZ = 12;
-        const geo = new THREE.PlaneGeometry(zone.w, zone.h, segX, segZ);
-        geo.rotateX(-Math.PI / 2);
-        const pos = geo.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          const wx = pos.getX(i) + zone.x;
-          const wz = pos.getZ(i) + zone.z;
-          pos.setY(i, MapData.getTerrainHeight(wx, wz) + 0.35);
-        }
-        const fill = new THREE.Mesh(
-          geo,
-          new THREE.MeshBasicMaterial({
-            color: hexColor,
-            transparent: true,
-            opacity: 0.16,
-            side: THREE.DoubleSide,
-            depthWrite: false
-          })
-        );
-        fill.position.set(zone.x, 0, zone.z);
-        this.tacticalGroup.add(fill);
-
-        const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(zone.w, 0.1, zone.h));
-        const frame = new THREE.LineSegments(
-          edges,
-          new THREE.LineBasicMaterial({ color: hexColor, transparent: true, opacity: 0.65 })
-        );
-        frame.position.set(zone.x, MapData.getTerrainHeight(zone.x, zone.z) + 0.7, zone.z);
-        this.tacticalGroup.add(frame);
-      };
-
-      addRectZone(MapData.ZONES.playerDeploy, 0x458fb8);
-      addRectZone(MapData.ZONES.enemyDeploy, 0xb34f42);
-
-      [MapData.ZONES.objectiveA, MapData.ZONES.objectiveB].forEach(obj => {
-        const y = MapData.isOnBridge(obj.x, obj.z)
-          ? MapData.getBridgeDeckY(obj.x, obj.z) + 0.45
-          : MapData.getTerrainHeight(obj.x, obj.z) + 0.5;
-
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(obj.r - 1.2, obj.r, 44),
-          new THREE.MeshBasicMaterial({
-            color: 0xc98c2e,
-            transparent: true,
-            opacity: 0.62,
-            side: THREE.DoubleSide,
-            depthWrite: false
-          })
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(obj.x, y, obj.z);
-        this.tacticalGroup.add(ring);
-        this.objectiveRings.push(ring);
-
-        const beacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.24, 0.24, 8.5, 8),
-          new THREE.MeshBasicMaterial({ color: 0xd9a44c, transparent: true, opacity: 0.45 })
-        );
-        beacon.position.set(obj.x, y + 4.25, obj.z);
-        this.tacticalGroup.add(beacon);
-      });
-    },
-
     buildClouds: function () {
       const rng = Game.MathUtils.rng;
       const scene = Game.Engine.scene;
-      const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
+      const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
       this.clouds = [];
 
       const cloudMat = new THREE.MeshBasicMaterial({
-        color: isDesert ? 0xe0d1b8 : 0x6b7370,
+        color: isDesert ? 0xe0d1b8 : (isFrozen ? 0xdbe6f0 : 0x6b7370),
         transparent: true,
-        opacity: isDesert ? 0.08 : 0.11,
+        opacity: isDesert ? 0.08 : (isFrozen ? 0.10 : 0.11),
         depthWrite: false
       });
 
@@ -419,14 +332,18 @@
       const scene = Game.Engine.scene;
       const MapData = Game.MapData;
       const rng = Game.MathUtils.rng;
-      const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
+      const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
 
-      const dustCount = 260;
+      const dustCount = isFrozen ? 420 : 260;
       const dustPositions = new Float32Array(dustCount * 3);
       for (let i = 0; i < dustCount; i++) {
-        const x = (rng() - 0.5) * 760;
-        const z = (rng() - 0.5) * 760;
-        const y = Math.max(MapData.getTerrainHeight(x, z), Game.CONFIG.WATER_LEVEL) + 1.0 + rng() * 16;
+        const x = (rng() - 0.5) * 860;
+        const z = (rng() - 0.5) * 860;
+        const y = isFrozen
+          ? (4.0 + rng() * 78)
+          : (Math.max(MapData.getTerrainHeight(x, z), Game.CONFIG.WATER_LEVEL) + 1.0 + rng() * 16);
         dustPositions[i * 3] = x;
         dustPositions[i * 3 + 1] = y;
         dustPositions[i * 3 + 2] = z;
@@ -436,12 +353,14 @@
       dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
       const dustTex = isDesert
         ? this.createSoftParticleTexture("rgba(212, 182, 132, 0.48)", "rgba(176, 144, 98, 0.16)")
-        : this.createSoftParticleTexture("rgba(130, 134, 126, 0.42)", "rgba(95, 100, 94, 0.14)");
+        : (isFrozen
+          ? this.createSoftParticleTexture("rgba(248, 252, 255, 0.92)", "rgba(215, 232, 245, 0.35)")
+          : this.createSoftParticleTexture("rgba(130, 134, 126, 0.42)", "rgba(95, 100, 94, 0.14)"));
       const dustMat = new THREE.PointsMaterial({
-        size: isDesert ? 4.2 : 3.2,
+        size: isDesert ? 4.2 : (isFrozen ? 2.6 : 3.2),
         map: dustTex,
         transparent: true,
-        opacity: isDesert ? 0.44 : 0.36,
+        opacity: isDesert ? 0.44 : (isFrozen ? 0.72 : 0.36),
         depthWrite: false
       });
 
@@ -538,12 +457,6 @@
       });
     },
 
-    setTacticalVisible: function (visible) {
-      if (this.tacticalGroup) {
-        this.tacticalGroup.visible = visible;
-      }
-    },
-
     updateEnvironment: function (simDt, elapsedTime) {
       const CONFIG = Game.CONFIG;
 
@@ -563,14 +476,21 @@
       }
 
       if (this.dustSystem) {
-        const isDesert = Game.SimState && Game.SimState.mapId === "desert_front";
-        const windX = isDesert ? 3.2 : 1.5;
+        const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+        const isDesert = mapId === "desert_front";
+        const isFrozen = mapId === "frozen_front";
+        const windX = isDesert ? 3.2 : (isFrozen ? 4.4 : 1.5);
         const pos = this.dustSystem.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) {
           let x = pos.getX(i) + windX * simDt;
-          let z = pos.getZ(i) + 0.55 * simDt;
-          if (x > 380) x = -380;
-          if (z > 380) z = -380;
+          let z = pos.getZ(i) + (isFrozen ? 1.4 : 0.55) * simDt;
+          if (x > 430) x = -430;
+          if (z > 430) z = -430;
+          if (isFrozen) {
+            let y = pos.getY(i) - 7.8 * simDt;
+            if (y < 2.0) y = 78.0;
+            pos.setY(i, y);
+          }
           pos.setX(i, x);
           pos.setZ(i, z);
         }
@@ -617,10 +537,6 @@
         fl.light.intensity = fl.baseIntensity * (0.84 + Math.sin(elapsedTime * 9.5 + fl.offset) * 0.16);
       }
 
-      const pulse = 0.48 + Math.sin(elapsedTime * 2.4) * 0.16;
-      for (let i = 0; i < this.objectiveRings.length; i++) {
-        this.objectiveRings[i].material.opacity = pulse;
-      }
     }
   };
 

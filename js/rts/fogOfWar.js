@@ -50,6 +50,19 @@
       this.reset();
     },
 
+    rebuildOverlayHeights: function () {
+      if (!this.overlayMesh) return;
+      const pos = this.overlayMesh.geometry.attributes.position;
+      const wl = Game.CONFIG.WATER_LEVEL;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const h = Math.max(Game.MapData.getTerrainHeight(x, z), wl);
+        pos.setY(i, h + 1.35);
+      }
+      pos.needsUpdate = true;
+    },
+
     reset: function () {
       this.state.fill(0);
       this.timer = 999;

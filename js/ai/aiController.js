@@ -104,15 +104,21 @@
       }
     },
 
-    // Tìm vị trí xây dựng hợp lệ quanh Nhà chính địch
+    // Tìm vị trí xây dựng hợp lệ quanh Nhà chính địch (tuân thủ y hệt điều kiện đất phẳng & đường vào như người chơi)
     findAIBuildSite: function (typeId, hq) {
-      for (let attempt = 0; attempt < 45; attempt++) {
+      const isCamp = typeId === "rally_camp";
+      const attempts = isCamp ? 75 : 45;
+      for (let attempt = 0; attempt < attempts; attempt++) {
         const angle = Math.random() * Math.PI * 2;
-        const dist = 48 + Math.random() * 82;
+        const dist = isCamp ? (68 + Math.random() * 115) : (48 + Math.random() * 82);
         const x = hq.x + Math.cos(angle) * dist;
         const z = hq.z + Math.sin(angle) * dist;
         const check = Game.BuildingManager.validateSite(typeId, x, z);
         if (check && check.ok) {
+          if (isCamp && Game.Navigation) {
+            const pCheck = Game.Navigation.findPath("infantry", hq.x, hq.z + hq.radius + 6, x, z + 42);
+            if (!pCheck) continue;
+          }
           return { x: x, z: z };
         }
       }
@@ -122,7 +128,8 @@
     // Kinh tế công bằng: thu nhập nền HQ + Kho hậu cần + khai thác dầu từ mỏ gần căn cứ địch
     updateEconomy: function (simDt, hq) {
       const ECO = Game.CONFIG.ECONOMY;
-      let moneyRate = ECO.HQ_PASSIVE_MONEY_PER_SEC; // +8 Tiền/s từ Nhà chính
+      const aiIncMult = (Game.NationSystem && Game.NationSystem.getIncomeMult) ? Game.NationSystem.getIncomeMult("enemy") : 1.0;
+      let moneyRate = Math.round(ECO.HQ_PASSIVE_MONEY_PER_SEC * aiIncMult);
       let oilRate = 0;
 
       const blds = this.getEnemyBuildings();
@@ -187,6 +194,7 @@
           b.hp = b.maxHp;
           b.mesh.scale.set(1, 1, 1);
           if (b.scaffoldMesh) b.scaffoldMesh.visible = false;
+          if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
           if (b.spec.storageBonus) {
             this.maxMoney += b.spec.storageBonus.money || 0;
             this.maxOil += b.spec.storageBonus.oil || 0;
@@ -203,20 +211,30 @@
         if (blds[i].state !== "completed") return false;
       }
 
-      // Lộ trình xây dựng mở khóa dần theo thời gian trận đấu
+      // Lộ trình xây dựng mở khóa dần theo thời gian & đặc tính quốc gia của AI (G16)
+      const prof = (Game.NationSystem && Game.NationSystem.getAIProfile) ? Game.NationSystem.getAIProfile("enemy") : {};
+      const facMin = prof.factoryMin || 2.5;
+      const cmpMin = prof.campMin || 3.5;
+      const aaMin  = prof.aaMin || 5.0;
+      const airMin = prof.airfieldMin || 11.0;
+
       let desiredType = null;
       if (this.countBuildingType("barracks") < 1) {
         desiredType = "barracks";
       } else if (this.countBuildingType("supply_depot") < 1) {
         desiredType = "supply_depot";
-      } else if (elapsedMin >= 2.5 && this.countBuildingType("factory") < 1) {
+      } else if (elapsedMin >= facMin && this.countBuildingType("factory") < 1) {
         desiredType = "factory";
-      } else if (elapsedMin >= 5.0 && this.countBuildingType("aa_center") < 1) {
+      } else if (elapsedMin >= cmpMin && this.countBuildingType("rally_camp") < 1) {
+        desiredType = "rally_camp";
+      } else if (elapsedMin >= aaMin && this.countBuildingType("aa_center") < 1) {
         desiredType = "aa_center";
       } else if (elapsedMin >= 8.0 && this.countBuildingType("supply_depot") < 2) {
         desiredType = "supply_depot";
-      } else if (elapsedMin >= 11.0 && this.countBuildingType("airfield") < 1) {
+      } else if (elapsedMin >= airMin && this.countBuildingType("airfield") < 1) {
         desiredType = "airfield";
+      } else if (elapsedMin >= 14.0 && this.countBuildingType("rally_camp") < 2) {
+        desiredType = "rally_camp";
       } else if (elapsedMin >= 15.0 && this.countBuildingType("repair_bay") < 1) {
         desiredType = "repair_bay";
       } else if (elapsedMin >= 20.0 && this.countBuildingType("missile_center") < 1) {
@@ -224,7 +242,10 @@
       }
 
       if (!desiredType) return false;
-      const spec = Game.getBuildingSpec(desiredType);
+      const baseSpec = Game.getBuildingSpec(desiredType);
+      const spec = (Game.NationSystem && Game.NationSystem.getModifiedBuildingSpec)
+        ? Game.NationSystem.getModifiedBuildingSpec(baseSpec, "enemy")
+        : baseSpec;
       if (!spec || !this.canAfford(spec.cost)) return false;
 
       const site = this.findAIBuildSite(desiredType, hq);
@@ -242,30 +263,43 @@
     // Tuyển quân công bằng theo công trình đã xây & giai đoạn trận đấu
     tryRecruitUnit: function (hq, elapsedMin) {
       const units = this.getEnemyUnits();
-      // Giới hạn tổng quân số AI tăng dần theo thời gian (từ 6 lên 22 đơn vị cho trận 30-40 phút)
-      const maxUnits = Math.min(22, 6 + Math.floor(elapsedMin * 0.65));
+      // Giới hạn tổng quân số & cơ cấu binh chủng theo đúng học thuyết quốc gia của AI (G16)
+      const prof = (Game.NationSystem && Game.NationSystem.getAIProfile) ? Game.NationSystem.getAIProfile("enemy") : {};
+      const w = prof.recruitWeights || {};
+      const capBonus = prof.maxUnitsBonus || 0;
+      const maxUnits = Math.min(26, Math.max(6, 6 + capBonus + Math.floor(elapsedMin * 0.65)));
       if (units.length >= maxUnits) return false;
 
       const pool = [];
+      const pushWeighted = (uid, defW) => {
+        const cnt = Math.max(0, w[uid] !== undefined ? w[uid] : defW);
+        for (let k = 0; k < cnt; k++) pool.push(uid);
+      };
       if (this.hasCompletedBuilding("barracks")) {
-        pool.push("infantry", "infantry", "recon");
+        pushWeighted("infantry", 2);
+        pushWeighted("recon", 1);
       }
       if (this.hasCompletedBuilding("factory")) {
-        pool.push("tank", "tank", "amphibious");
+        pushWeighted("tank", 2);
+        pushWeighted("amphibious", 1);
       }
       if (this.hasCompletedBuilding("aa_center")) {
-        pool.push("aa_vehicle");
+        pushWeighted("aa_vehicle", 1);
       }
-      if (this.hasCompletedBuilding("airfield") && elapsedMin >= 12) {
-        pool.push("helicopter", "fighter_jet");
+      if (this.hasCompletedBuilding("airfield") && elapsedMin >= Math.max(9, (prof.airfieldMin || 11) + 0.5)) {
+        pushWeighted("helicopter", 1);
+        pushWeighted("fighter_jet", 1);
       }
-      if (this.hasCompletedBuilding("missile_center") && elapsedMin >= 22) {
-        pool.push("missile_launcher");
+      if (this.hasCompletedBuilding("missile_center") && elapsedMin >= 21) {
+        pushWeighted("missile_launcher", 1);
       }
 
       if (pool.length === 0) return false;
       const pickId = pool[Math.floor(Math.random() * pool.length)];
-      const spec = Game.getUnitSpec(pickId);
+      const baseSpec = Game.getUnitSpec(pickId);
+      const spec = (Game.NationSystem && Game.NationSystem.getModifiedUnitSpec)
+        ? Game.NationSystem.getModifiedUnitSpec(baseSpec, "enemy")
+        : baseSpec;
       if (!spec || !this.canAfford(spec.cost)) return false;
 
       // AI tuân thủ giới hạn sức chứa sân bay (5 tiêm kích + 5 trực thăng mỗi sân bay)
@@ -285,6 +319,7 @@
           u.y = gy + 1.2;
           u.mesh.position.set(pPos.x, u.y, pPos.z);
           if (u.mesh && Game.FogOfWar) u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
+          if (Game.RallyCampManager && Game.RallyCampManager.onUnitRecruited) Game.RallyCampManager.onUnitRecruited(u);
         }
         return true;
       }
@@ -298,8 +333,9 @@
         if (Game.Navigation.canMoveTo(spec.moveClass, sx, sz).ok) {
           this.spend(spec.cost);
           const u = Game.UnitManager.spawnUnit(pickId, sx, sz, "enemy", true);
-          if (u && u.mesh && Game.FogOfWar) {
-            u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
+          if (u) {
+            if (u.mesh && Game.FogOfWar) u.mesh.visible = Game.FogOfWar.isVisible(u.x, u.z);
+            if (Game.RallyCampManager && Game.RallyCampManager.onUnitRecruited) Game.RallyCampManager.onUnitRecruited(u);
           }
           return true;
         }
@@ -339,10 +375,11 @@
         const tz = target.z + (Math.random() - 0.5) * 20;
         const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz);
         if (path) {
+          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.path = path;
           u.moveTarget = path[0];
           u.attackTarget = target;
-          u.status = "Đang truy tìm mục tiêu";
+          u.status = "Đang hành quân";
           sent++;
         }
       }
@@ -370,6 +407,7 @@
 
         if (u.spec.domain === "air") {
           if (u.airState !== "parked") continue;
+          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.missionCenter = { x: playerHQ.x, z: playerHQ.z };
           u.missionTimer = u.typeId === "fighter_jet" ? 16.0 : 20.0;
           u.airState = "taking_off";
@@ -379,10 +417,11 @@
         }
         const path = Game.Navigation.findPath(u.spec.moveClass, u.x, u.z, tx, tz);
         if (path) {
+          if (Game.RallyCampManager && Game.RallyCampManager.onUnitOrdered) Game.RallyCampManager.onUnitOrdered(u);
           u.path = path;
           u.moveTarget = path[0];
           u.attackTarget = playerHQ;
-          u.status = "Đang tiến công";
+          u.status = "Đang hành quân";
           sent++;
         }
       }

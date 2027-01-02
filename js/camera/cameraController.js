@@ -6,8 +6,9 @@
   const CameraController = {
     target: null,
     desiredTarget: null,
-    zoom: 125,
-    desiredZoom: 125,
+    zoom: 190,
+    desiredZoom: 190,
+    yaw: 35 * Math.PI / 180,
     isDragging: false,
     touchMode: null, // 'pan' | 'pinch' | null
     lastX: 0,
@@ -15,6 +16,17 @@
     keys: {},
     touchPinchDist: 0,
     lastTouchTime: 0,
+
+    // Dịch chuyển điểm ngắm theo hệ tọa độ màn hình (khớp 100% với góc xoay chéo Isometric)
+    panByScreenDelta: function (dxScreen, dyScreen, factor) {
+      const cosY = Math.cos(this.yaw);
+      const sinY = Math.sin(this.yaw);
+      const moveRight = -dxScreen * factor;
+      const moveBack  = -dyScreen * factor * 1.24;
+      this.desiredTarget.x += moveRight * cosY + moveBack * sinY;
+      this.desiredTarget.z += moveRight * (-sinY) + moveBack * cosY;
+      this.clampTarget();
+    },
 
     init: function () {
       const CONFIG = Game.CONFIG;
@@ -24,6 +36,7 @@
       this.desiredTarget = new THREE.Vector3(0, 0, 80);
       this.zoom = CONFIG.DEFAULT_ZOOM;
       this.desiredZoom = CONFIG.DEFAULT_ZOOM;
+      this.yaw = CONFIG.CAMERA_YAW !== undefined ? CONFIG.CAMERA_YAW : (35 * Math.PI / 180);
       this.keys = {};
 
       // Chuột PC: Kéo bản đồ bằng chuột trái (khi ở chế độ Kéo map) hoặc chuột phải/giữa
@@ -53,10 +66,8 @@
           this.lastX = e.clientX;
           this.lastY = e.clientY;
 
-          const factor = this.zoom * 0.00145;
-          this.desiredTarget.x -= dx * factor;
-          this.desiredTarget.z -= dy * factor * 1.15;
-          this.clampTarget();
+          const factor = this.zoom * 0.00090;
+          this.panByScreenDelta(dx, dy, factor);
         }
       });
 
@@ -64,14 +75,14 @@
 
       canvas.addEventListener("wheel", (e) => {
         e.preventDefault();
-        const step = Math.max(5, this.desiredZoom * 0.11);
+        const step = Math.max(8, this.desiredZoom * 0.11);
         this.desiredZoom += Math.sign(e.deltaY) * step;
         this.desiredZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(CONFIG.MAX_ZOOM, this.desiredZoom));
         this.clampTarget();
       }, { passive: false });
 
       // CẢM ỨNG ĐIỆN THOẠI:
-      // - 1 ngón kéo: Di chuyển màn hình mượt (khi không ở chế độ Quét chọn)
+      // - 1 ngón kéo: Di chuyển màn hình mượt theo đúng trục Isometric
       // - 2 ngón: Chụm/mở để Zoom + kéo bản đồ
       canvas.addEventListener("touchstart", (e) => {
         this.lastTouchTime = performance.now();
@@ -100,26 +111,23 @@
           e.preventDefault();
           const cx = e.touches[0].clientX;
           const cy = e.touches[0].clientY;
-          const factor = this.zoom * 0.0017;
-          this.desiredTarget.x -= (cx - this.lastX) * factor;
-          this.desiredTarget.z -= (cy - this.lastY) * factor * 1.15;
+          const factor = this.zoom * 0.00108;
+          this.panByScreenDelta(cx - this.lastX, cy - this.lastY, factor);
           this.lastX = cx;
           this.lastY = cy;
-          this.clampTarget();
         } else if (this.touchMode === "pinch" && e.touches.length === 2) {
           e.preventDefault();
           const t0 = e.touches[0], t1 = e.touches[1];
           const cx = (t0.clientX + t1.clientX) / 2;
           const cy = (t0.clientY + t1.clientY) / 2;
-          const factor = this.zoom * 0.0016;
-          this.desiredTarget.x -= (cx - this.lastX) * factor;
-          this.desiredTarget.z -= (cy - this.lastY) * factor * 1.15;
+          const factor = this.zoom * 0.00100;
+          this.panByScreenDelta(cx - this.lastX, cy - this.lastY, factor);
           this.lastX = cx;
           this.lastY = cy;
 
           const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
           if (this.touchPinchDist > 0) {
-            this.desiredZoom -= (dist - this.touchPinchDist) * 0.65;
+            this.desiredZoom -= (dist - this.touchPinchDist) * 1.05;
             this.desiredZoom = Math.max(CONFIG.MIN_ZOOM, Math.min(CONFIG.MAX_ZOOM, this.desiredZoom));
           }
           this.touchPinchDist = dist;
@@ -133,7 +141,6 @@
           this.touchMode = null;
           this.touchPinchDist = 0;
         } else if (e.touches.length === 1 && this.touchMode === "pinch") {
-          // Chống giật camera khi nhấc 1 ngón ra khỏi thao tác zoom 2 ngón
           this.touchMode = null;
           this.touchPinchDist = 0;
         }
@@ -145,10 +152,10 @@
 
     clampTarget: function () {
       const CONFIG = Game.CONFIG;
-      const halfPlay = CONFIG.PLAYABLE_SIZE / 2; // 720m (vùng bao WORLD_SIZE tới 1020m nên mở thoải mái không lộ mép)
-      const limitX = halfPlay + 30;
-      const minZ = -(halfPlay + 20);
-      const maxZ = halfPlay + 110; // Mở dư thêm 110m ở mép dưới (+Z) để kéo Nhà chính/cuối map lên giữa màn hình, không bị thanh Xây dựng che
+      const halfPlay = CONFIG.PLAYABLE_SIZE / 2;
+      const limitX = halfPlay + 70;
+      const minZ = -(halfPlay + 45);
+      const maxZ = halfPlay + 115;
 
       this.desiredTarget.x = Math.max(-limitX, Math.min(limitX, this.desiredTarget.x));
       this.desiredTarget.z = Math.max(minZ, Math.min(maxZ, this.desiredTarget.z));
@@ -174,11 +181,20 @@
       const CONFIG = Game.CONFIG;
       const camera = Game.Engine.camera;
 
-      const panSpeed = (this.zoom * 0.95) * dt;
-      if (this.keys["KeyW"] || this.keys["ArrowUp"])    this.desiredTarget.z -= panSpeed;
-      if (this.keys["KeyS"] || this.keys["ArrowDown"])  this.desiredTarget.z += panSpeed;
-      if (this.keys["KeyA"] || this.keys["ArrowLeft"])  this.desiredTarget.x -= panSpeed;
-      if (this.keys["KeyD"] || this.keys["ArrowRight"]) this.desiredTarget.x += panSpeed;
+      const panSpeed = (this.zoom * 0.62) * dt;
+      let moveRight = 0;
+      let moveBack = 0;
+      if (this.keys["KeyW"] || this.keys["ArrowUp"])    moveBack -= panSpeed;
+      if (this.keys["KeyS"] || this.keys["ArrowDown"])  moveBack += panSpeed;
+      if (this.keys["KeyA"] || this.keys["ArrowLeft"])  moveRight -= panSpeed;
+      if (this.keys["KeyD"] || this.keys["ArrowRight"]) moveRight += panSpeed;
+
+      if (moveRight !== 0 || moveBack !== 0) {
+        const cosY = Math.cos(this.yaw);
+        const sinY = Math.sin(this.yaw);
+        this.desiredTarget.x += moveRight * cosY + moveBack * sinY;
+        this.desiredTarget.z += moveRight * (-sinY) + moveBack * cosY;
+      }
 
       this.clampTarget();
 
@@ -187,10 +203,12 @@
       this.zoom += (this.desiredZoom - this.zoom) * smooth;
 
       const pitch = CONFIG.CAMERA_PITCH;
+      const horiz = Math.cos(pitch) * this.zoom;
       const camY = Math.sin(pitch) * this.zoom;
-      const camZ = Math.cos(pitch) * this.zoom;
+      const camX = Math.sin(this.yaw) * horiz;
+      const camZ = Math.cos(this.yaw) * horiz;
 
-      camera.position.set(this.target.x, this.target.y + camY, this.target.z + camZ);
+      camera.position.set(this.target.x + camX, this.target.y + camY, this.target.z + camZ);
       camera.lookAt(this.target.x, this.target.y, this.target.z);
 
       if (Game.Engine && Game.Engine.updateShadowFocus) {

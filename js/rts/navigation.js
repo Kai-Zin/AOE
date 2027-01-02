@@ -49,11 +49,18 @@
         }
       }
 
-      // 2. Công trình quân sự người chơi / địch xây dựng (G3)
+      // 2. Công trình quân sự người chơi / địch xây dựng (G3 & Trại tập trung G15)
       if (Game.BuildingManager && Game.BuildingManager.buildings) {
         const blds = Game.BuildingManager.buildings;
         for (let i = 0; i < blds.length; i++) {
           const b = blds[i];
+          if (b.typeId === "rally_camp" && b.state === "completed") {
+            if (Game.RallyCampManager && Game.RallyCampManager.checkCampSubCollision) {
+              const subHit = Game.RallyCampManager.checkCampSubCollision(b, x, z, Math.min(p, 1.0));
+              if (subHit) return subHit;
+            }
+            continue;
+          }
           if (Math.hypot(x - b.x, z - b.z) < b.radius + p) {
             return b.name || "Công trình căn cứ";
           }
@@ -221,6 +228,27 @@
                 }
               }
             }
+          }
+        }
+      }
+
+      // G15: Đảm bảo cổng chính phía Nam & hệ thống đường nội bộ của Trại tập trung đã hoàn thành luôn liên thông trong lưới A*
+      if (moveClass !== "air" && Game.BuildingManager && Game.BuildingManager.buildings) {
+        const blds = Game.BuildingManager.buildings;
+        for (let i = 0; i < blds.length; i++) {
+          const b = blds[i];
+          if (b.typeId !== "rally_camp" || b.state !== "completed" || b.hp <= 0) continue;
+          // Mở hành lang đường trục Bắc-Nam từ cổng Nam (z + 44) vào tâm trại (z - 28)
+          for (let wz = b.z - 28; wz <= b.z + 44; wz += this.cellSize * 0.5) {
+            for (let dx = -6; dx <= 6; dx += 6) {
+              const c = this.worldToCell(b.x + dx, wz);
+              grid[c.gz * N + c.gx] = 1;
+            }
+          }
+          // Mở đường trục ngang Đông-Tây nối 4 phân khu
+          for (let wx = b.x - 32; wx <= b.x + 32; wx += this.cellSize * 0.5) {
+            const c = this.worldToCell(wx, b.z + 1.0);
+            grid[c.gz * N + c.gx] = 1;
           }
         }
       }

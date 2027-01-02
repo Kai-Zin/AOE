@@ -102,6 +102,18 @@
       vision: 75,
       role: "Tuyển Xe phóng tên lửa & ICBM",
       recruits: ["missile_launcher", "icbm"]
+    },
+    {
+      id: "rally_camp",
+      name: "Trại tập trung quân",
+      buildable: true,
+      cost: { money: 320, oil: 50 },
+      buildTime: 20,
+      maxHp: 2600,
+      radius: 38,
+      vision: 90,
+      role: "Tập trung quân, phân khu binh chủng & tự đón quân về",
+      recruits: []
     }
   ];
 

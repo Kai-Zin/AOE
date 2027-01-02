@@ -100,6 +100,13 @@
         dmg *= 1.25; // Tăng, Tên lửa, Tiêm kích mạnh trước Cơ giới
       }
 
+      if (Game.NationSystem && Game.NationSystem.getForestModifiers) {
+        const atkForest = Game.NationSystem.getForestModifiers(attacker);
+        const tgtForest = Game.NationSystem.getForestModifiers(target);
+        if (atkForest.inForest) dmg *= atkForest.atkMult;
+        if (tgtForest.inForest) dmg *= tgtForest.dmgTakenMult;
+      }
+
       const def = (target.spec && target.spec.def) ? target.spec.def : 25;
       const mitigation = 100 / (100 + def * 1.25);
       let finalDmg = Math.max(5, Math.round(dmg * mitigation));
@@ -199,6 +206,9 @@
 
     // Thực hiện 1 phát bắn (hiệu ứng 3D + âm thanh + trừ máu + kích hoạt phản công)
     performAttack: function (attacker, target) {
+      if (Game.RallyCampManager && Game.RallyCampManager.onUnitCombatActivity) {
+        Game.RallyCampManager.onUnitCombatActivity(attacker);
+      }
       const dx = target.x - attacker.x;
       const dz = target.z - attacker.z;
       const animTmp = attacker.mesh.userData.anim || {};
@@ -390,6 +400,9 @@
 
     applyDamage: function (target, dmg) {
       if (!target || target.hp <= 0) return;
+      if (target.spec && target.spec.domain && Game.RallyCampManager && Game.RallyCampManager.onUnitCombatActivity) {
+        Game.RallyCampManager.onUnitCombatActivity(target);
+      }
       target.hp = Math.max(0, target.hp - dmg);
 
       if (target.hpBarFill) {
@@ -403,6 +416,13 @@
         const mmAlert = Game.MatchManager;
         const isBaseStruct = (mmAlert && target === mmAlert.playerHQ) || (Game.BuildingManager && Game.BuildingManager.buildings.indexOf(target) !== -1);
         if (isBaseStruct) Game.SoundManager.playUnderAttackAlert();
+      }
+
+      // Bước 3 (G14): Làm cháy xém & bốc khói công trình / Nhà chính khi bị trúng đạn
+      if (target.hp > 0 && (!target.spec || !target.spec.domain)) {
+        if (Game.EffectsManager && Game.EffectsManager.onStructureDamaged) {
+          Game.EffectsManager.onStructureDamaged(target);
+        }
       }
 
       if (target.hp <= 0) {

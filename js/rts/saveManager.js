@@ -92,6 +92,8 @@
           v: 1,
           savedAt: Date.now(),
           mapId: Game.SimState.mapId || "desert_front",
+          playerNation: Game.SimState.playerNation || "vietnam",
+          enemyNation: Game.SimState.enemyNation || "russia",
           elapsedTime: Game.SimState.elapsedTime || 0,
           economy: {
             money: Game.EconomyManager.resources.money,
@@ -123,16 +125,26 @@
             extracted: f.extracted, waitingOil: f.waitingOil,
             maxRate: f.maxRate, depleted: !!f.depleted
           })),
+          rallyCampCounters: (Game.RallyCampManager && Game.RallyCampManager.counters)
+            ? { player: Game.RallyCampManager.counters.player || 0, enemy: Game.RallyCampManager.counters.enemy || 0 }
+            : { player: 0, enemy: 0 },
           buildingNextId: Game.BuildingManager ? Game.BuildingManager.nextId : 1,
           buildings: (Game.BuildingManager ? Game.BuildingManager.buildings : []).map(b => ({
-            id: b.id, typeId: b.typeId, faction: b.faction,
+            id: b.id, typeId: b.typeId, name: b.name, faction: b.faction,
             x: b.x, z: b.z, hp: b.hp, maxHp: b.maxHp,
             state: b.state, progress: b.progress,
             costPaid: b.costPaid,
             queue: (b.queue || []).map(q => ({ typeId: q.typeId, name: q.name, totalTime: q.totalTime })),
             trainTimer: b.trainTimer || 0,
             jetSlots: b.jetSlots ? b.jetSlots.slice() : [null, null, null, null, null],
-            heliSlots: b.heliSlots ? b.heliSlots.slice() : [null, null, null, null, null]
+            heliSlots: b.heliSlots ? b.heliSlots.slice() : [null, null, null, null, null],
+            campNumber: b.campNumber || 0,
+            campZones: b.campZones ? {
+              infantry: b.campZones.infantry.slice(),
+              vehicle:  b.campZones.vehicle.slice(),
+              air:      b.campZones.air.slice(),
+              special:  b.campZones.special.slice()
+            } : null
           })),
           unitNextId: Game.UnitManager ? Game.UnitManager.nextId : 1,
           units: (Game.UnitManager ? Game.UnitManager.units : []).map(u => ({
@@ -156,7 +168,16 @@
             icbmState: u.icbmState,
             icbmTimer: u.icbmTimer || 0,
             icbmExpended: !!u.icbmExpended,
-            bombsExpended: !!u.bombsExpended
+            bombsExpended: !!u.bombsExpended,
+            campId: u.campId || null,
+            campZone: u.campZone || null,
+            campSlot: u.campSlot !== undefined ? u.campSlot : -1,
+            campSlotPos: u.campSlotPos ? { x: u.campSlotPos.x, z: u.campSlotPos.z, yaw: u.campSlotPos.yaw || 0 } : null,
+            campState: u.campState || "none",
+            idleWaitTimer: u.idleWaitTimer || 0,
+            campReturnDelay: u.campReturnDelay || 200,
+            lastCombatTime: u.lastCombatTime || 0,
+            hasHadActivity: !!u.hasHadActivity
           })),
           fog: Game.FogOfWar ? this.encodeFog(Game.FogOfWar.state) : "",
           camera: Game.CameraController ? {
@@ -201,37 +222,53 @@
         if (Game.CombatManager) Game.CombatManager.reset();
         if (Game.AIController) Game.AIController.reset();
 
+        // Khôi phục Quốc gia 2 phe TRƯỚC KHI dựng lại Nhà chính, công trình & đơn vị (G16)
+        if (Game.NationSystem) {
+          Game.NationSystem.setFactionNation("player", data.playerNation || "vietnam");
+          Game.NationSystem.setFactionNation("enemy", data.enemyNation || "russia");
+        } else {
+          Game.SimState.playerNation = data.playerNation || "vietnam";
+          Game.SimState.enemyNation = data.enemyNation || "russia";
+        }
         Game.SimState.elapsedTime = data.elapsedTime || 0;
 
-        // 2. Khôi phục Nhà chính 2 phe
+        // 2. Khôi phục Nhà chính 2 phe đúng quốc gia
+        const pNat = Game.NationSystem ? Game.NationSystem.getFactionNation("player") : null;
+        const eNat = Game.NationSystem ? Game.NationSystem.getFactionNation("enemy") : null;
+        const pHQSpec = (Game.NationSystem && Game.NationSystem.getModifiedBuildingSpec)
+          ? Game.NationSystem.getModifiedBuildingSpec(Game.getBuildingSpec("hq"), "player")
+          : Game.getBuildingSpec("hq");
+
         const pY = Game.MapData.getTerrainHeight(data.playerHQ.x, data.playerHQ.z);
-        const pMesh = Game.ModelFactory.createHQModel("player");
+        const pMesh = Game.ModelFactory.createHQModel("player", pNat ? pNat.id : "vietnam");
         pMesh.position.set(data.playerHQ.x, pY, data.playerHQ.z);
         pMesh.visible = data.playerHQ.hp > 0;
         mm.matchGroup.add(pMesh);
         mm.playerHQ = {
           id: "hq_player",
-          name: "Nhà chính (Quân ta)",
+          name: "Nhà chính " + (pNat ? pNat.name : "") + " (Quân ta)",
           faction: "player",
+          nationId: pNat ? pNat.id : "vietnam",
           x: data.playerHQ.x, y: pY, z: data.playerHQ.z,
           radius: 18,
           hp: data.playerHQ.hp,
-          maxHp: data.playerHQ.maxHp || Game.CONFIG.RTS.HQ_MAX_HP,
-          spec: Game.getBuildingSpec("hq"),
+          maxHp: data.playerHQ.maxHp || (pHQSpec ? pHQSpec.maxHp : Game.CONFIG.RTS.HQ_MAX_HP),
+          spec: pHQSpec,
           queue: data.playerHQ.queue || [],
           trainTimer: data.playerHQ.trainTimer || 0,
           mesh: pMesh
         };
 
         const eY = Game.MapData.getTerrainHeight(data.enemyHQ.x, data.enemyHQ.z);
-        const eMesh = Game.ModelFactory.createHQModel("enemy");
+        const eMesh = Game.ModelFactory.createHQModel("enemy", eNat ? eNat.id : "russia");
         eMesh.position.set(data.enemyHQ.x, eY, data.enemyHQ.z);
         eMesh.visible = false;
         mm.matchGroup.add(eMesh);
         mm.enemyHQ = {
           id: "hq_enemy",
-          name: "Nhà chính (Đối phương)",
+          name: "Nhà chính " + (eNat ? eNat.name : "") + " (Địch)",
           faction: "enemy",
+          nationId: eNat ? eNat.id : "russia",
           x: data.enemyHQ.x, y: eY, z: data.enemyHQ.z,
           radius: 18,
           hp: data.enemyHQ.hp,
@@ -263,7 +300,10 @@
         });
         mm.oilFieldCounter = mm.oilFields.length + 1;
 
-        // 4. Khôi phục Công trình (giữ đúng ID, trạng thái, tiến độ, hàng đợi tuyển quân & slot sân bay)
+        // 4. Khôi phục Công trình (giữ đúng ID, tên, trạng thái, tiến độ, hàng đợi tuyển quân, slot sân bay & Trại tập trung)
+        if (Game.RallyCampManager && Game.RallyCampManager.reset) {
+          Game.RallyCampManager.reset();
+        }
         (data.buildings || []).forEach(sb => {
           const b = bm.createBuildingInstance(sb.typeId, sb.x, sb.z, sb.faction);
           if (!b) return;
@@ -276,6 +316,11 @@
           b.trainTimer = sb.trainTimer || 0;
           b.jetSlots = sb.jetSlots || [null, null, null, null, null];
           b.heliSlots = sb.heliSlots || [null, null, null, null, null];
+          if (b.typeId === "rally_camp" && Game.RallyCampManager && Game.RallyCampManager.initCampBuilding) {
+            Game.RallyCampManager.initCampBuilding(b, sb);
+          } else if (sb.name) {
+            b.name = sb.name;
+          }
           if (b.state === "completed") {
             b.status = "Hoàn thành";
             b.mesh.scale.set(1, 1, 1);
@@ -286,7 +331,12 @@
             b.status = "Đang thi công (" + Math.floor(b.progress || 0) + "%)";
           }
         });
+        if (data.rallyCampCounters && Game.RallyCampManager) {
+          Game.RallyCampManager.counters.player = Math.max(Game.RallyCampManager.counters.player || 0, data.rallyCampCounters.player || 0);
+          Game.RallyCampManager.counters.enemy = Math.max(Game.RallyCampManager.counters.enemy || 0, data.rallyCampCounters.enemy || 0);
+        }
         bm.nextId = Math.max(data.buildingNextId || 1, bm.buildings.length + 1);
+        if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
 
         // 5. Khôi phục Quân đội (giữ đúng ID, HP, đạn, tuyến dầu, slot sân bay)
         (data.units || []).forEach(su => {
@@ -338,6 +388,36 @@
             const b = bm.getBuildingById(u.assignedBuildingId);
             if (b && b.state !== "completed") bm.assignEngineerToBuilding(u, b);
           }
+
+          // Khôi phục trạng thái Trại tập trung, vị trí đỗ & thời gian chờ tự động trở về (G15)
+          u.idleWaitTimer = su.idleWaitTimer || 0;
+          if (su.campReturnDelay) u.campReturnDelay = su.campReturnDelay;
+          u.lastCombatTime = su.lastCombatTime || 0;
+          u.hasHadActivity = !!su.hasHadActivity;
+
+          if (su.campId && su.campZone && su.campSlot >= 0 && Game.RallyCampManager) {
+            const campRef = Game.RallyCampManager.getCampById(su.campId);
+            if (campRef && campRef.state === "completed" && campRef.campZones && campRef.campZones[su.campZone] && su.campSlot < campRef.campZones[su.campZone].length) {
+              campRef.campZones[su.campZone][su.campSlot] = u.id;
+              u.campId = su.campId;
+              u.campZone = su.campZone;
+              u.campSlot = su.campSlot;
+              u.campSlotPos = su.campSlotPos || Game.RallyCampManager.getSlotWorldPos(campRef, su.campZone, su.campSlot);
+              u.campState = su.campState || "stationed";
+              if (u.campState === "stationed") {
+                u.status = "Đang nghỉ tại trại";
+              } else if (u.campState === "rallying" || u.campState === "returning") {
+                u.status = (u.campState === "rallying") ? "Đang tập trung" : "Đang trở về trại";
+                if (u.spec.domain !== "air" && u.campSlotPos) {
+                  const rPath = Game.RallyCampManager.buildPathToCampSlot(u, campRef, u.campSlotPos);
+                  if (rPath && rPath.length > 0) {
+                    u.path = rPath;
+                    u.moveTarget = rPath[0];
+                  }
+                }
+              }
+            }
+          }
         });
         um.nextId = Math.max(data.unitNextId || 1, um.units.length + 1);
 
@@ -369,7 +449,8 @@
         if (Game.Navigation && Game.Navigation.invalidateCache) Game.Navigation.invalidateCache();
         if (data.camera && Game.CameraController) {
           Game.CameraController.jumpTo(data.camera.x, data.camera.z);
-          Game.CameraController.desiredZoom = data.camera.zoom || Game.CONFIG.DEFAULT_ZOOM;
+          const loadedZ = data.camera.zoom || Game.CONFIG.DEFAULT_ZOOM;
+          Game.CameraController.desiredZoom = Math.max(Game.CONFIG.MIN_ZOOM, Math.min(Game.CONFIG.MAX_ZOOM, loadedZ));
         } else {
           Game.CameraController.jumpTo(mm.playerHQ.x, mm.playerHQ.z);
         }
@@ -378,6 +459,7 @@
         if (Game.HudController) {
           Game.HudController.updateHQBar();
           Game.HudController.updateResourceBar();
+          if (Game.HudController.updateNationHUD) Game.HudController.updateNationHUD();
           Game.HudController.refreshBuildDockIfActive();
           Game.HudController.updateClock(Game.SimState.elapsedTime);
           Game.HudController.showToast("Đã khôi phục trận đấu đã lưu!", false);

@@ -35,17 +35,13 @@
     activeVoices: 0,
     maxVoices: 18,
 
-    // Các kênh âm thanh động (chỉ phát khi thực sự có hoạt động tương ứng & tắt hẳn khi dừng/xa)
+    // Các kênh âm thanh động (ĐÃ TẮT HẲN âm thanh máy bay bay & âm thanh xe cháy theo yêu cầu)
     dyn: {
       initialized: false,
       windGain: null, windFilter: null, windPhase: 0,
-      jetGain: null, jetFilter: null,
-      heliGain: null, heliFilter: null, heliLfoGain: null, heliLfo: null,
       engineGain: null, engineFilter: null,
-      fireGain: null, fireRumbleGain: null,
       distantBattleTimer: 0,
-      distantBattleEnergy: 0,
-      fireGroanTimer: 0
+      distantBattleEnergy: 0
     },
 
     init: function () {
@@ -309,47 +305,8 @@
         windGain.connect(this.buses.ambient);
         windSrc.start(now);
 
-        // B. Động cơ phản lực máy bay bay qua (chỉ lên tiếng khi máy bay đang bay gần camera)
-        const jetSrc = ctx.createBufferSource();
-        jetSrc.buffer = this.buffers.brown;
-        jetSrc.loop = true;
-        const jetFilt = ctx.createBiquadFilter();
-        jetFilt.type = "bandpass";
-        jetFilt.frequency.setValueAtTime(320, now);
-        jetFilt.Q.setValueAtTime(0.9, now);
-        const jetGain = ctx.createGain();
-        jetGain.gain.setValueAtTime(0.0001, now);
-        jetSrc.connect(jetFilt);
-        jetFilt.connect(jetGain);
-        jetGain.connect(this.buses.vehicles);
-        jetSrc.start(now);
-
-        // C. Cánh quạt trực thăng ("phành phành" đều tự nhiên ở tần số trầm 11.5Hz, chỉ chạy khi trực thăng đang bay)
-        const heliSrc = ctx.createBufferSource();
-        heliSrc.buffer = this.buffers.brown;
-        heliSrc.loop = true;
-        const heliFilt = ctx.createBiquadFilter();
-        heliFilt.type = "lowpass";
-        heliFilt.frequency.setValueAtTime(165, now);
-        const heliMod = ctx.createGain();
-        heliMod.gain.setValueAtTime(0.55, now);
-        const heliLfo = ctx.createOscillator();
-        heliLfo.type = "sine";
-        heliLfo.frequency.setValueAtTime(11.5, now);
-        const heliLfoDepth = ctx.createGain();
-        heliLfoDepth.gain.setValueAtTime(0.45, now);
-        heliLfo.connect(heliLfoDepth);
-        heliLfoDepth.connect(heliMod.gain);
-        const heliGain = ctx.createGain();
-        heliGain.gain.setValueAtTime(0.0001, now);
-        heliSrc.connect(heliFilt);
-        heliFilt.connect(heliMod);
-        heliMod.connect(heliGain);
-        heliGain.connect(this.buses.vehicles);
-        heliSrc.start(now);
-        heliLfo.start(now);
-
-        // D. Tiếng động cơ phương tiện cơ giới chạy ở khoảng cách gần/trung (rất trầm, tắt khi xe đứng yên)
+        // B. Tiếng động cơ phương tiện cơ giới mặt đất chạy ở khoảng cách gần/trung (rất trầm, tắt khi xe đứng yên)
+        // (Âm thanh máy bay bay & âm thanh xác xe cháy đã được tắt hẳn)
         const engSrc = ctx.createBufferSource();
         engSrc.buffer = this.buffers.brown;
         engSrc.loop = true;
@@ -364,45 +321,10 @@
         engGain.connect(this.buses.ambient);
         engSrc.start(now);
 
-        // E. Tiếng lửa cháy & lép bép từ xác xe/công trình đang cháy (chỉ phát khi có xác cháy gần camera)
-        const crackSrc = ctx.createBufferSource();
-        crackSrc.buffer = this.buffers.crackle;
-        crackSrc.loop = true;
-        const crackFilt = ctx.createBiquadFilter();
-        crackFilt.type = "bandpass";
-        crackFilt.frequency.setValueAtTime(1450, now);
-        crackFilt.Q.setValueAtTime(0.7, now);
-        const fireGain = ctx.createGain();
-        fireGain.gain.setValueAtTime(0.0001, now);
-        crackSrc.connect(crackFilt);
-        crackFilt.connect(fireGain);
-        fireGain.connect(this.buses.vehicles);
-        crackSrc.start(now);
-
-        const rumbleSrc = ctx.createBufferSource();
-        rumbleSrc.buffer = this.buffers.brown;
-        rumbleSrc.loop = true;
-        const rumbleFilt = ctx.createBiquadFilter();
-        rumbleFilt.type = "lowpass";
-        rumbleFilt.frequency.setValueAtTime(135, now);
-        const fireRumbleGain = ctx.createGain();
-        fireRumbleGain.gain.setValueAtTime(0.0001, now);
-        rumbleSrc.connect(rumbleFilt);
-        rumbleFilt.connect(fireRumbleGain);
-        fireRumbleGain.connect(this.buses.vehicles);
-        rumbleSrc.start(now);
-
         this.dyn.windGain = windGain;
         this.dyn.windFilter = windFilt;
-        this.dyn.jetGain = jetGain;
-        this.dyn.jetFilter = jetFilt;
-        this.dyn.heliGain = heliGain;
-        this.dyn.heliFilter = heliFilt;
-        this.dyn.heliLfo = heliLfo;
         this.dyn.engineGain = engGain;
         this.dyn.engineFilter = engFilt;
-        this.dyn.fireGain = fireGain;
-        this.dyn.fireRumbleGain = fireRumbleGain;
         this.dyn.initialized = true;
       } catch (e) {}
     },
@@ -414,7 +336,7 @@
         return { gain: 0.78, cutoff: 4200, dist: 120, isDistant: false };
       }
       const camT = Game.CameraController.target;
-      const zoomH = (Game.CameraController.zoom || 115) * 0.42;
+      const zoomH = (Game.CameraController.zoom || 190) * 0.25;
       const dx = (worldPos.x || 0) - camT.x;
       const dz = (worldPos.z || 0) - camT.z;
       const dist = Math.hypot(dx, dz, zoomH * 0.55);
@@ -463,7 +385,7 @@
       if (!this.ctx || !this.dyn.initialized) return;
       if (!active) {
         const now = this.ctx.currentTime;
-        [this.dyn.windGain, this.dyn.jetGain, this.dyn.heliGain, this.dyn.engineGain, this.dyn.fireGain, this.dyn.fireRumbleGain].forEach(g => {
+        [this.dyn.windGain, this.dyn.engineGain].forEach(g => {
           if (g) g.gain.setTargetAtTime(0.0001, now, 0.12);
         });
       }
@@ -479,87 +401,36 @@
 
       const now = this.ctx.currentTime;
       const camT = (Game.CameraController && Game.CameraController.target) ? Game.CameraController.target : { x: 0, z: 0 };
-      const zoom = Game.CameraController ? Game.CameraController.zoom : 115;
+      const zoom = Game.CameraController ? Game.CameraController.zoom : 190;
 
       // 1. Gió chiến trường êm dịu, thay đổi nhẹ theo nhịp thở tự nhiên & độ cao camera
       this.dyn.windPhase += simDt * 0.28;
-      const isDesert = !Game.SimState || Game.SimState.mapId === "desert_front";
+      const mapId = (Game.SimState && Game.SimState.mapId) || "desert_front";
+      const isDesert = mapId === "desert_front";
+      const isFrozen = mapId === "frozen_front";
       const windBreath = 0.72 + 0.28 * Math.sin(this.dyn.windPhase);
-      const zoomBoost = Math.min(1.25, 0.75 + (zoom / 240) * 0.5);
-      const windVol = (isDesert ? 0.095 : 0.072) * windBreath * zoomBoost;
-      this.dyn.windFilter.frequency.setTargetAtTime((isDesert ? 210 : 165) + Math.sin(this.dyn.windPhase * 1.4) * 35, now, 0.25);
+      const zoomBoost = Math.min(1.25, 0.75 + (zoom / 390) * 0.5);
+      const windVol = (isFrozen ? 0.095 : (isDesert ? 0.085 : 0.068)) * windBreath * zoomBoost;
+      this.dyn.windFilter.frequency.setTargetAtTime((isFrozen ? 245 : (isDesert ? 210 : 165)) + Math.sin(this.dyn.windPhase * 1.4) * 38, now, 0.25);
       this.dyn.windGain.gain.setTargetAtTime(Math.max(0.0001, windVol), now, 0.25);
 
-      // 2. Quét máy bay, trực thăng và xe cơ giới đang di chuyển quanh camera
-      let bestJetDist = Infinity;
-      let bestHeliDist = Infinity;
+      // 2. Quét xe cơ giới mặt đất đang di chuyển quanh camera (KHÔNG phát âm thanh máy bay bay hay xác xe cháy)
       let movingVehEnergy = 0;
-
       const units = (Game.UnitManager && Game.UnitManager.units) ? Game.UnitManager.units : [];
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
         if (!u || u.hp <= 0) continue;
-        const d = Math.hypot(u.x - camT.x, u.z - camT.z);
-
-        if (u.typeId === "fighter_jet" && u.airState && u.airState !== "parked" && u.airState !== "resupplying") {
-          if (d < bestJetDist) bestJetDist = d;
-        } else if (u.typeId === "helicopter" && u.airState && u.airState !== "parked" && u.airState !== "resupplying") {
-          if (d < bestHeliDist) bestHeliDist = d;
-        } else if (u.spec && u.spec.domain === "land" && u.spec.cat !== "infantry" && u.moveTarget && d < 320) {
-          movingVehEnergy += Math.pow(1 - d / 320, 1.6);
+        if (u.spec && u.spec.domain === "land" && u.spec.cat !== "infantry" && u.moveTarget) {
+          const d = Math.hypot(u.x - camT.x, u.z - camT.z);
+          if (d < 320) {
+            movingVehEnergy += Math.pow(1 - d / 320, 1.6);
+          }
         }
-      }
-
-      // Máy bay phản lực bay qua (thay đổi rõ độ sáng âm & âm lượng theo khoảng cách, tắt hẳn khi đỗ/xa)
-      if (bestJetDist < 310) {
-        const t = Math.pow(1 - bestJetDist / 310, 1.5);
-        this.dyn.jetFilter.frequency.setTargetAtTime(220 + t * 540, now, 0.12);
-        this.dyn.jetGain.gain.setTargetAtTime(0.0001 + t * 0.26, now, 0.12);
-      } else {
-        this.dyn.jetGain.gain.setTargetAtTime(0.0001, now, 0.22);
-      }
-
-      // Trực thăng (nhịp cánh quạt trầm tự nhiên, tắt hẳn khi đỗ/xa)
-      if (bestHeliDist < 280) {
-        const t = Math.pow(1 - bestHeliDist / 280, 1.55);
-        this.dyn.heliFilter.frequency.setTargetAtTime(125 + t * 130, now, 0.14);
-        this.dyn.heliGain.gain.setTargetAtTime(0.0001 + t * 0.28, now, 0.14);
-      } else {
-        this.dyn.heliGain.gain.setTargetAtTime(0.0001, now, 0.22);
       }
 
       // Động cơ phương tiện mặt đất ở khoảng cách xa/trung (tắt hẳn khi không có xe nào chạy!)
       const engLvl = Math.min(1, movingVehEnergy * 0.45);
       this.dyn.engineGain.gain.setTargetAtTime(engLvl > 0.02 ? (0.0001 + engLvl * 0.16) : 0.0001, now, 0.22);
-
-      // 3. Tiếng cháy xác xe & công trình (chỉ phát khi còn xác đang cháy gần camera; tắt khi lửa tàn)
-      let bestFireIntensity = 0;
-      let nearestFirePos = null;
-      const wrecks = (Game.EffectsManager && Game.EffectsManager.wrecks) ? Game.EffectsManager.wrecks : [];
-      for (let i = 0; i < wrecks.length; i++) {
-        const w = wrecks[i];
-        if (w.age >= w.fireDuration) continue;
-        const d = Math.hypot(w.x - camT.x, w.z - camT.z);
-        if (d < 240) {
-          const burnFade = Math.max(0, 1 - (w.age / w.fireDuration) * 0.85);
-          const prox = Math.pow(1 - d / 240, 1.5) * burnFade;
-          if (prox > bestFireIntensity) {
-            bestFireIntensity = prox;
-            nearestFirePos = { x: w.x, z: w.z };
-          }
-        }
-      }
-      this.dyn.fireGain.gain.setTargetAtTime(bestFireIntensity > 0.02 ? (0.0001 + bestFireIntensity * 0.28) : 0.0001, now, 0.2);
-      this.dyn.fireRumbleGain.gain.setTargetAtTime(bestFireIntensity > 0.02 ? (0.0001 + bestFireIntensity * 0.14) : 0.0001, now, 0.2);
-
-      // Thỉnh thoảng phát tiếng kim loại biến dạng / nổ nhỏ từ xác xe đang cháy gần camera
-      if (nearestFirePos && bestFireIntensity > 0.18) {
-        this.dyn.fireGroanTimer -= simDt;
-        if (this.dyn.fireGroanTimer <= 0) {
-          this.dyn.fireGroanTimer = 3.2 + Math.random() * 4.5;
-          this.playBurningPopOrGroan(nearestFirePos, Math.random() < 0.55);
-        }
-      }
 
       // 4. Tiếng súng/pháo vọng lại từ xa CHỈ khi có giao tranh thật xảy ra ngoài tầm nghe trực tiếp
       if (this.dyn.distantBattleEnergy > 0.05) {
@@ -601,47 +472,8 @@
       src.start(now, offset, 0.62);
     },
 
-    playBurningPopOrGroan: function (worldPos, isPop) {
-      const sp = this.getSpatial(worldPos, 230);
-      if (sp.gain <= 0.04) return;
-      const ctx = this.ensureContext(false);
-      if (!ctx || !this.acquireVoice(0.45, false)) return;
-      const now = ctx.currentTime;
-
-      if (isPop) {
-        // Tiếng nổ nhỏ (đạn/nhiên liệu lép bép trong xác xe cháy)
-        const src = ctx.createBufferSource();
-        src.buffer = this.buffers.pink;
-        const filt = ctx.createBiquadFilter();
-        filt.type = "lowpass";
-        filt.frequency.setValueAtTime(Math.min(sp.cutoff, 950), now);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.14 * sp.gain, now);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-        src.connect(filt);
-        filt.connect(g);
-        g.connect(this.buses.vehicles);
-        src.start(now, Math.random() * 1.5, 0.18);
-      } else {
-        // Tiếng kim loại biến dạng trầm êm khi khung xe nóng đỏ
-        const osc = ctx.createOscillator();
-        const filt = ctx.createBiquadFilter();
-        const g = ctx.createGain();
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(190 + Math.random() * 70, now);
-        osc.frequency.exponentialRampToValueAtTime(105 + Math.random() * 35, now + 0.40);
-        filt.type = "lowpass";
-        filt.frequency.setValueAtTime(420, now);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(0.055 * sp.gain, now + 0.08);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
-        osc.connect(filt);
-        filt.connect(g);
-        g.connect(this.buses.vehicles);
-        osc.start(now);
-        osc.stop(now + 0.44);
-      }
-    },
+    // Đã tắt hẳn âm thanh xe cháy theo yêu cầu người chơi
+    playBurningPopOrGroan: function () {},
 
     // Helper: phát lớp tiếng ồn được định hình sạch (chỉ dùng brown / pink, KHÔNG white noise)
     playShapedNoise: function (bus, bufName, startTime, dur, vol, freqStart, freqEnd, filterType, qVal, sendReverb) {
@@ -920,20 +752,8 @@
       this.playShapedNoise(this.buses.combat, "pink", now + 0.08, 1.55, 0.18 * v, Math.min(sp.cutoff, 780), 220, "lowpass", 0.8, false);
     },
 
-    // 1.8 Máy bay / Trực thăng cất cánh: luồng gió tuabin ấm, không rít
-    playAircraftTakeoff: function (isJet, worldPos) {
-      if (!this.canPlay("air_takeoff", 380)) return;
-      const sp = this.getSpatial(worldPos, 460);
-      if (sp.gain <= 0.03) return;
-      const ctx = this.ensureContext(false);
-      if (!ctx || !this.acquireVoice(0.85, false)) return;
-      const now = ctx.currentTime;
-      if (isJet) {
-        this.playShapedNoise(this.buses.vehicles, "brown", now, 0.82, 0.26 * sp.gain, 180, Math.min(sp.cutoff, 680), "lowpass", 0.8, false);
-      } else {
-        this.playShapedNoise(this.buses.vehicles, "brown", now, 0.72, 0.22 * sp.gain, 130, 260, "lowpass", 1.2, false);
-      }
-    },
+    // 1.8 Đã tắt hẳn âm thanh động cơ máy bay/trực thăng khi cất cánh & bay theo yêu cầu người chơi
+    playAircraftTakeoff: function () {},
 
     // 1.9 Vụ nổ phân cấp theo từng loại vũ khí: tank / small, missile / medium, bomb, icbm / large
     playExplosion: function (tier, worldPos) {

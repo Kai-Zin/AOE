@@ -32,7 +32,8 @@
     recalcIncome: function () {
       let rate = 0;
       if (Game.MatchManager && Game.MatchManager.playerHQ && Game.MatchManager.playerHQ.hp > 0) {
-        rate += Game.CONFIG.ECONOMY.HQ_PASSIVE_MONEY_PER_SEC;
+        const incMult = (Game.NationSystem && Game.NationSystem.getIncomeMult) ? Game.NationSystem.getIncomeMult("player") : 1.0;
+        rate += Math.round(Game.CONFIG.ECONOMY.HQ_PASSIVE_MONEY_PER_SEC * incMult);
       }
       if (Game.BuildingManager && Game.BuildingManager.buildings) {
         const blds = Game.BuildingManager.buildings;
