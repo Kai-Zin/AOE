@@ -78,10 +78,24 @@
       const isMobile = window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
       this.setQuality(isMobile ? "medium" : "high");
 
+      const scheduleResize = () => {
+        this.onResize();
+        setTimeout(() => this.onResize(), 120);
+        setTimeout(() => this.onResize(), 350);
+      };
       window.addEventListener("resize", () => this.onResize());
-      document.addEventListener("fullscreenchange", () => setTimeout(() => this.onResize(), 80));
-      document.addEventListener("webkitfullscreenchange", () => setTimeout(() => this.onResize(), 80));
-      window.addEventListener("orientationchange", () => setTimeout(() => this.onResize(), 180));
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", () => this.onResize());
+      }
+      document.addEventListener("fullscreenchange", scheduleResize);
+      document.addEventListener("webkitfullscreenchange", scheduleResize);
+      window.addEventListener("orientationchange", scheduleResize);
+      window.addEventListener("focus", scheduleResize);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) scheduleResize();
+      });
+      setTimeout(() => this.onResize(), 250);
+      setTimeout(() => this.onResize(), 700);
     },
 
     buildSkyDome: function (mapId) {
@@ -162,9 +176,11 @@
     },
 
     onResize: function () {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+      const w = Math.max(1, window.innerWidth || document.documentElement.clientWidth);
+      const h = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
+      this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.setSize(w, h, false);
     },
 
     applyMapLighting: function (mapId) {

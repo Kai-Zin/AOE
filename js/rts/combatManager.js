@@ -191,7 +191,7 @@
         const lp = new THREE.Vector3(attacker.x, attacker.y + 4.5, attacker.z);
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
         const dmgAA = this.computeDamage(attacker, target);
-        Game.SoundManager.playMissileLaunch();
+        if (Game.SoundManager.playAAMissile) Game.SoundManager.playAAMissile(); else Game.SoundManager.playMissileLaunch();
         Game.EffectsManager.launchHomingAAMissile(lp, target, (hitUnit) => {
           if (hitUnit && hitUnit.hp > 0) {
             this.applyDamage(hitUnit, dmgAA);
@@ -217,7 +217,7 @@
         const lp = new THREE.Vector3(attacker.x, attacker.y + 4.5, attacker.z);
         if (anim.launchAnchor) anim.launchAnchor.getWorldPosition(lp);
         const dmgRocket = this.computeDamage(attacker, target);
-        Game.SoundManager.playMissileLaunch();
+        if (Game.SoundManager.playRocketSalvo) Game.SoundManager.playRocketSalvo(); else Game.SoundManager.playMissileLaunch();
         Game.EffectsManager.spawnTacticalRocket(lp, { x: target.x, z: target.z }, () => {
           if (target && target.hp > 0) {
             this.applyDamage(target, dmgRocket);
@@ -330,6 +330,12 @@
         target.hpBarFill.position.x = -(1 - ratio) * 2.6;
       }
 
+      if (target.faction === "player" && Game.SoundManager && Game.SoundManager.playUnderAttackAlert) {
+        const mmAlert = Game.MatchManager;
+        const isBaseStruct = (mmAlert && target === mmAlert.playerHQ) || (Game.BuildingManager && Game.BuildingManager.buildings.indexOf(target) !== -1);
+        if (isBaseStruct) Game.SoundManager.playUnderAttackAlert();
+      }
+
       if (target.hp <= 0) {
         this.handleDestruction(target);
       }
@@ -350,6 +356,7 @@
       if (!enemyHQAlive && !enemyBldsAlive && !enemyUnitsAlive) {
         this.matchEnded = true;
         Game.HudController.showToast("CHIẾN THẮNG! Toàn bộ quân và công trình đối phương đã bị tiêu diệt!", false);
+        if (Game.SoundManager && Game.SoundManager.playVictory) Game.SoundManager.playVictory();
         if (Game.MenuController) Game.MenuController.showResult(true);
         return;
       }
@@ -361,6 +368,7 @@
       if (!playerHQAlive && !playerBldsAlive && !playerUnitsAlive) {
         this.matchEnded = true;
         Game.HudController.showToast("THẤT BẠI! Toàn bộ quân và công trình của bạn đã bị tiêu diệt!", true);
+        if (Game.SoundManager && Game.SoundManager.playDefeat) Game.SoundManager.playDefeat();
         if (Game.MenuController) Game.MenuController.showResult(false);
       }
     },

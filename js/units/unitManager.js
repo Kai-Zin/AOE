@@ -19,6 +19,8 @@
     boxStart: { x: 0, y: 0 },
     rightDownPos: { x: 0, y: 0 },
     elSelBox: null,
+    lastTouchEndTime: 0,
+    multiTouchGuardUntil: 0,
 
     init: function () {
       this.units = [];
@@ -69,6 +71,10 @@
       const canvas = Game.Engine.canvas;
 
       canvas.addEventListener("mousedown", (e) => {
+        if (performance.now() - this.lastTouchEndTime < 600) return;
+        if (Game.HudController && Game.HudController.collapseMobileHudPanels) {
+          Game.HudController.collapseMobileHudPanels();
+        }
         if (e.button === 0) {
           this.boxStart.x = e.clientX;
           this.boxStart.y = e.clientY;
@@ -108,6 +114,7 @@
       });
 
       window.addEventListener("mouseup", (e) => {
+        if (performance.now() - this.lastTouchEndTime < 600) return;
         if (e.button === 0) {
           if (Game.BuildingManager && Game.BuildingManager.placingTypeId && e.target === canvas) {
             const pt = this.raycastGround(e.clientX, e.clientY);
@@ -148,11 +155,25 @@
         }
       });
 
-      // TỐI ƯU CẢM ỨNG ĐIỆN THOẠI
+      // G9-CP3: TỐI ƯU CẢM ỨNG ĐIỆN THOẠI (chống double-fire, chống chạm nhầm sau zoom 2 ngón, đặt công trình an toàn, tự ẩn HUD chi tiết)
       let touchStart = null;
       let touchBoxActive = false;
 
       canvas.addEventListener("touchstart", (e) => {
+        this.lastTouchEndTime = performance.now();
+        // Chạm vào màn hình bản đồ 3D -> tự động ẩn gọn mọi bảng HUD chi tiết về dạng đơn giản
+        if (Game.HudController && Game.HudController.collapseMobileHudPanels) {
+          Game.HudController.collapseMobileHudPanels();
+        }
+
+        if (e.touches.length >= 2) {
+          this.multiTouchGuardUntil = performance.now() + 280;
+          touchStart = null;
+          touchBoxActive = false;
+          if (this.elSelBox) this.elSelBox.style.display = "none";
+          return;
+        }
+
         if (e.touches.length === 1) {
           const t = e.touches[0];
           touchStart = { x: t.clientX, y: t.clientY };
@@ -169,14 +190,17 @@
           if (Game.SimState.boxSelectMode && !this.assignRouteMode) {
             touchBoxActive = true;
           }
-        } else {
-          touchStart = null;
-          touchBoxActive = false;
-          if (this.elSelBox) this.elSelBox.style.display = "none";
         }
       }, { passive: true });
 
       canvas.addEventListener("touchmove", (e) => {
+        if (e.touches.length >= 2) {
+          this.multiTouchGuardUntil = performance.now() + 280;
+          touchStart = null;
+          touchBoxActive = false;
+          if (this.elSelBox) this.elSelBox.style.display = "none";
+          return;
+        }
         if (!touchStart || e.touches.length !== 1) return;
         const t = e.touches[0];
 
@@ -203,6 +227,12 @@
       }, { passive: true });
 
       canvas.addEventListener("touchend", (e) => {
+        this.lastTouchEndTime = performance.now();
+        if (performance.now() < this.multiTouchGuardUntil) {
+          touchStart = null;
+          touchBoxActive = false;
+          return;
+        }
         if (!touchStart || e.changedTouches.length !== 1) return;
         const tx = e.changedTouches[0].clientX;
         const ty = e.changedTouches[0].clientY;
@@ -213,14 +243,25 @@
           if (this.elSelBox) this.elSelBox.style.display = "none";
           if (moved > 12) {
             this.selectUnitsInScreenBox(touchStart.x, touchStart.y, tx, ty);
+            // Tự động trả về chế độ Kéo map sau khi quét chọn xong để người chơi kéo bản đồ ra lệnh ngay!
+            Game.SimState.boxSelectMode = false;
+            const btnDrag = document.getElementById("btn-drag-mode");
+            if (btnDrag) {
+              btnDrag.textContent = "Chế độ: Kéo map";
+              btnDrag.classList.remove("active");
+            }
+            if (this.selectedUnits.length > 0 && Game.HudController) {
+              Game.HudController.showToast("Đã chọn " + this.selectedUnits.length + " đơn vị (tự về chế độ Kéo map).", false);
+            }
             touchStart = null;
             return;
           }
         }
 
+        // Đặt công trình trên điện thoại: chạm/kéo để căn chỉnh vị trí, xác nhận bằng nút "✓ Đặt xây" (không bị đặt nhầm!)
         if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
           const pt = this.raycastGround(tx, ty);
-          if (pt) Game.BuildingManager.confirmPlacement(pt.x, pt.z);
+          if (pt) Game.BuildingManager.updatePreview(pt.x, pt.z);
           touchStart = null;
           return;
         }
@@ -237,7 +278,7 @@
           return;
         }
 
-        if (moved < 14) {
+        if (moved < 16) {
           const pt = this.raycastGround(tx, ty);
           if (this.selectedUnits.length > 0) {
             const hitEnemy = this.pickUnitAtScreen(tx, ty, "enemy");
@@ -248,15 +289,15 @@
             }
             const hitUnit = this.pickUnitAtScreen(tx, ty, "player");
             const hitHQ = pt && Game.MatchManager && Game.MatchManager.playerHQ &&
-              Math.hypot(pt.x - Game.MatchManager.playerHQ.x, pt.z - Game.MatchManager.playerHQ.z) <= Game.MatchManager.playerHQ.radius + 3;
+              Math.hypot(pt.x - Game.MatchManager.playerHQ.x, pt.z - Game.MatchManager.playerHQ.z) <= Game.MatchManager.playerHQ.radius + 4;
             const hitBld = pt && Game.BuildingManager && Game.BuildingManager.findBuildingAt(pt.x, pt.z);
 
             if (hitUnit) {
-              this.setSelection([hitUnit], null, null, null);
+              this.setSelection([hitUnit], null, null, null, false);
             } else if (hitHQ) {
-              this.setSelection([], Game.MatchManager.playerHQ, null, null);
-            } else if (hitBld && hitBld.state === "completed") {
-              this.setSelection([], null, null, hitBld);
+              this.setSelection([], Game.MatchManager.playerHQ, null, null, false);
+            } else if (hitBld && hitBld.faction === "player" && hitBld.state === "completed") {
+              this.setSelection([], null, null, hitBld, false);
             } else {
               this.handleRightClick(tx, ty);
             }
@@ -360,7 +401,7 @@
       }
 
       let best = null;
-      let bestPx = 38;
+      let bestPx = (Game.HudController && Game.HudController.isMobileDevice && Game.HudController.isMobileDevice()) ? 50 : 38;
       const v = new THREE.Vector3();
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];
@@ -529,7 +570,7 @@
       return unit;
     },
 
-    setSelection: function (unitList, hqObj, oilFieldObj, buildingObj) {
+    setSelection: function (unitList, hqObj, oilFieldObj, buildingObj, focusCamera) {
       if (Game.BuildingManager && Game.BuildingManager.buildings) {
         for (let i = 0; i < Game.BuildingManager.buildings.length; i++) {
           Game.BuildingManager.buildings[i].selRing.visible = false;
@@ -550,17 +591,38 @@
         if (this.selectedUnits[i].rangeRing) this.selectedUnits[i].rangeRing.visible = true;
       }
 
-      // Tự động di chuyển camera tới đơn vị (hoặc tâm nhóm/tổ đội) vừa được chọn
-      if (this.selectedUnits.length > 0 && Game.CameraController) {
+      // Âm thanh phản hồi chọn đơn vị / công trình (G9-CP3)
+      if (Game.SoundManager && Game.SoundManager.playUnitSelect) {
+        if (this.selectedUnits.length > 0) Game.SoundManager.playUnitSelect(this.selectedUnits[0].spec.cat);
+        else if (this.selectedHQ || this.selectedBuilding || this.selectedOilField) Game.SoundManager.playUnitSelect("building");
+      }
+
+      // Chỉ nhảy camera khi bấm chọn từ nhóm quân (focusCamera = true) và tâm nhóm đang nằm xa khung nhìn hiện tại
+      if (focusCamera && this.selectedUnits.length > 0 && Game.CameraController) {
         let sx = 0, sz = 0;
         for (let i = 0; i < this.selectedUnits.length; i++) {
           sx += this.selectedUnits[i].x;
           sz += this.selectedUnits[i].z;
         }
-        Game.CameraController.jumpTo(sx / this.selectedUnits.length, sz / this.selectedUnits.length);
+        const cx = sx / this.selectedUnits.length;
+        const cz = sz / this.selectedUnits.length;
+        const dCam = Math.hypot(cx - Game.CameraController.target.x, cz - Game.CameraController.target.z);
+        if (dCam > Game.CameraController.zoom * 0.55) {
+          Game.CameraController.jumpTo(cx, cz);
+        }
       }
 
       Game.HudController.updateSelectionUI(this.selectedUnits, this.selectedHQ, this.selectedOilField, this.selectedBuilding);
+
+      // Khi người chơi chủ động bấm chọn Nhà chính / Công trình / Mỏ dầu / 1 đơn vị mới -> hiện chi tiết bảng thông tin
+      if (Game.HudController && Game.HudController.setInfoPanelMini && Game.HudController.isMobileDevice && Game.HudController.isMobileDevice()) {
+        if (this.selectedHQ || this.selectedBuilding || this.selectedOilField || this.selectedUnits.length === 1) {
+          Game.HudController.setInfoPanelMini(false);
+        } else if (this.selectedUnits.length > 1) {
+          Game.HudController.setInfoPanelMini(true);
+        }
+      }
+
       if (Game.SquadManager && Game.SquadManager.syncActiveFlagsFromSelection) {
         Game.SquadManager.syncActiveFlagsFromSelection();
         Game.SquadManager.renderBar();
@@ -665,14 +727,35 @@
             u.status = "Tấn công Nhà chính địch";
           }
         }
-        Game.SoundManager.playMoveOrder("ground");
+        if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(eHQ.x, eHQ.z, 0xe85848);
+        if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder(); else Game.SoundManager.playMoveOrder("ground");
         Game.HudController.showToast("Ra lệnh tấn công Nhà chính đối phương!", false);
         Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
         return true;
       }
 
-      // Kiểm tra Công trường đang xây -> Điều Công binh đến thi công
+      // Kiểm tra Công trình ĐỊCH -> Ra lệnh tập trung hỏa lực phá hủy (G9-CP3)
       const targetBld = Game.BuildingManager && Game.BuildingManager.findBuildingAt(wx, wz);
+      if (targetBld && targetBld.faction === "enemy" && targetBld.hp > 0) {
+        let atkAny = false;
+        for (let i = 0; i < this.selectedUnits.length; i++) {
+          const u = this.selectedUnits[i];
+          if (Game.CombatManager && Game.CombatManager.canUnitHitTarget(u, targetBld)) {
+            u.attackTarget = targetBld;
+            u.status = "Tấn công " + targetBld.name;
+            atkAny = true;
+          }
+        }
+        if (atkAny) {
+          if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(targetBld.x, targetBld.z, 0xe85848);
+          if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder(); else Game.SoundManager.playMoveOrder("ground");
+          Game.HudController.showToast("Ra lệnh phá hủy: " + targetBld.name + "!", false);
+          Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
+          return true;
+        }
+      }
+
+      // Kiểm tra Công trường đang xây -> Điều Công binh đến thi công
       if (targetBld && targetBld.faction === "player" && targetBld.state !== "completed") {
         let builtAny = false;
         for (let i = 0; i < this.selectedUnits.length; i++) {
@@ -682,6 +765,7 @@
           }
         }
         if (builtAny) {
+          if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(targetBld.x, targetBld.z, 0xf2c94c);
           Game.SoundManager.playMoveOrder("infantry");
           Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
           return true;
@@ -701,6 +785,7 @@
           }
         }
         if (assignedAny) {
+          if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(oil.x, oil.z, 0xf2c94c);
           Game.SoundManager.playMoveOrder("infantry");
           Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
           return true;
@@ -735,6 +820,7 @@
           if (u.airState === "parked") {
             u.airState = "taking_off";
             u.status = "Đang cất cánh";
+            if (Game.SoundManager && Game.SoundManager.playAircraftTakeoff) Game.SoundManager.playAircraftTakeoff(u.typeId === "fighter_jet");
           } else {
             u.airState = "en_route";
             u.status = "Đang bay tới khu vực tác chiến";
@@ -811,6 +897,7 @@
         for (let i = 0; i < this.selectedUnits.length; i++) {
           if (this.selectedUnits[i].selRing) this.selectedUnits[i].selRing.visible = true;
         }
+        if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(wx, wz, 0x7be884);
         Game.SoundManager.playMoveOrder(this.selectedUnits[0].spec.cat);
         if (fromMinimap) {
           Game.HudController.showToast("Đã ra lệnh di chuyển trên Minimap (" + count + " đơn vị).", false);
@@ -847,7 +934,8 @@
             u.status = "Tấn công " + enemyUnit.spec.name;
           }
         }
-        Game.SoundManager.playMoveOrder("ground");
+        if (Game.EffectsManager && Game.EffectsManager.spawnOrderPing) Game.EffectsManager.spawnOrderPing(enemyUnit.x, enemyUnit.z, 0xe85848);
+        if (Game.SoundManager.playAttackOrder) Game.SoundManager.playAttackOrder(); else Game.SoundManager.playMoveOrder("ground");
         Game.HudController.showToast("Ra lệnh tấn công: " + enemyUnit.spec.name, false);
         Game.HudController.updateSelectionUI(this.selectedUnits, null, null, null);
         return;

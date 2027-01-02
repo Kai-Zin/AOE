@@ -143,21 +143,30 @@
       </div>
     </div>
 
-    <div class="hud-panel time-controls">
-      <div class="sim-clock" id="sim-clock">00:00</div>
-      <button class="hud-btn" id="btn-pause" title="Phím tắt: Space">Tạm dừng</button>
+    <!-- G9-CP3: Thanh góc trên phải siêu gọn dành riêng cho điện thoại -->
+    <div class="hud-panel mobile-top-right" id="mobile-top-right">
+      <span class="sim-clock" id="mobile-sim-clock">00:00</span>
+      <button class="hud-btn" id="btn-mobile-menu" title="Menu Tạm dừng">Menu</button>
+      <button class="hud-btn" id="btn-mobile-tools" title="Mở / Thu gọn công cụ">⚙</button>
     </div>
 
-    <div class="hud-panel right-tools">
-      <button class="hud-btn" id="btn-fullscreen" title="Bật / Tắt chế độ toàn màn hình">Toàn màn</button>
-      <button class="hud-btn" id="btn-open-menu" title="Mở Menu Tạm dừng / Hướng dẫn">Menu</button>
-      <button class="hud-btn" id="btn-drag-mode" title="Chuyển giữa Kéo bản đồ và Quét chọn nhiều lính (Hoặc giữ Shift + Kéo chuột trái)">Chế độ: Kéo map</button>
-      <button class="hud-btn active" id="btn-new-match" title="Tạo trận mới với vị trí căn cứ và mỏ dầu ngẫu nhiên">Trận mới</button>
-      <button class="hud-btn" id="btn-focus-hq" title="Đưa camera về Nhà chính của bạn">Về Nhà chính</button>
-      <button class="hud-btn active" id="btn-sound">Âm thanh: Bật</button>
-      <button class="hud-btn active" id="btn-tactical">Lớp chiến thuật: Bật</button>
-      <button class="hud-btn" id="btn-quality">Đồ họa: Cao</button>
-      <div class="fps-box" id="fps-counter">60 FPS</div>
+    <div class="mobile-tools-drawer" id="mobile-tools-drawer">
+      <div class="hud-panel time-controls">
+        <div class="sim-clock" id="sim-clock">00:00</div>
+        <button class="hud-btn" id="btn-pause" title="Phím tắt: Space">Tạm dừng</button>
+      </div>
+
+      <div class="hud-panel right-tools">
+        <button class="hud-btn" id="btn-fullscreen" title="Bật / Tắt chế độ toàn màn hình">Toàn màn</button>
+        <button class="hud-btn" id="btn-open-menu" title="Mở Menu Tạm dừng / Hướng dẫn">Menu</button>
+        <button class="hud-btn" id="btn-drag-mode" title="Chuyển giữa Kéo bản đồ và Quét chọn nhiều lính (Hoặc giữ Shift + Kéo chuột trái)">Chế độ: Kéo map</button>
+        <button class="hud-btn active" id="btn-new-match" title="Tạo trận mới với vị trí căn cứ và mỏ dầu ngẫu nhiên">Trận mới</button>
+        <button class="hud-btn" id="btn-focus-hq" title="Đưa camera về Nhà chính của bạn">Về Nhà chính</button>
+        <button class="hud-btn active" id="btn-sound">Âm thanh: Bật</button>
+        <button class="hud-btn active" id="btn-tactical">Lớp chiến thuật: Bật</button>
+        <button class="hud-btn" id="btn-quality">Đồ họa: Cao</button>
+        <div class="fps-box" id="fps-counter">60 FPS</div>
+      </div>
     </div>
   </div>
 
@@ -192,10 +201,14 @@
 
   <!-- Bảng thông tin đơn vị / nhóm / nhà chính / mỏ dầu đang chọn -->
   <div class="hud-panel unit-info-panel hidden" id="unit-info-panel">
-    <div class="panel-header">
+    <div class="panel-header" id="ui-panel-header">
       <span id="ui-unit-name">Tên đơn vị</span>
-      <span class="unit-cat-tag" id="ui-unit-cat">Nhóm</span>
+      <div class="ui-header-right">
+        <span class="unit-cat-tag" id="ui-unit-cat">Nhóm</span>
+        <button type="button" class="hud-btn ui-mini-btn" id="btn-ui-panel-toggle" title="Thu gọn / Mở chi tiết">▾</button>
+      </div>
     </div>
+    <div class="ui-panel-body" id="ui-panel-body">
     <!-- Thanh tiến độ trữ lượng dầu còn lại (chỉ hiện khi chọn Mỏ dầu) -->
     <div class="oil-progress-wrap hidden" id="ui-oil-progress">
       <div class="oil-progress-bar" id="ui-oil-progress-bar" style="width:100%;"></div>
@@ -230,6 +243,14 @@
       <button class="hud-btn hidden" id="btn-unit-secondary">Hủy nhiệm vụ</button>
       <button class="hud-btn action-danger" id="btn-unit-delete">Xóa</button>
     </div>
+    </div>
+  </div>
+
+  <!-- G9-CP3: Thanh xác nhận đặt công trình trên điện thoại (tránh đặt nhầm khi chạm) -->
+  <div class="hud-panel mobile-place-bar hidden" id="mobile-place-bar">
+    <span class="place-bar-name" id="place-bar-name">Đặt công trình</span>
+    <button type="button" class="hud-btn active" id="btn-place-confirm">✓ Đặt xây</button>
+    <button type="button" class="hud-btn action-danger" id="btn-place-cancel">✕ Hủy</button>
   </div>
 
   <!-- Thanh kho test/debug G2 (chỉ dùng kiểm thử đơn vị khi G4 chưa có tuyển quân) -->

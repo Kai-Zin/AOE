@@ -48,6 +48,7 @@
       this.canvas.addEventListener("touchstart", (e) => {
         if (e.touches.length !== 1) return;
         e.preventDefault();
+        if (Game.HudController && Game.HudController.collapseMobileHudPanels) Game.HudController.collapseMobileHudPanels();
         const t = e.touches[0];
         if (this.commandMode) {
           this.issueOrderFromClientPos(t.clientX, t.clientY);
@@ -77,15 +78,16 @@
 
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.textContent = "Map: Cam";
+      btn.textContent = "Cam";
       btn.title = "Bấm để chuyển chạm Minimap sang Ra lệnh di chuyển quân (PC có thể chuột phải trực tiếp)";
       btn.style.cssText =
-        "position:absolute; top:-24px; left:0; z-index:35; padding:3px 7px; font-size:10px; font-weight:700;" +
+        "position:absolute; top:-22px; left:0; z-index:35; padding:2px 6px; font-size:10px; font-weight:700;" +
         "border-radius:4px; border:1px solid rgba(180,205,155,0.5); background:rgba(30,38,28,0.9); color:#e6eadf; cursor:pointer;";
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.commandMode = !this.commandMode;
-        btn.textContent = this.commandMode ? "Map: Lệnh" : "Map: Cam";
+        btn.textContent = this.commandMode ? "Lệnh" : "Cam";
+        if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
         btn.style.background = this.commandMode ? "#9a5b32" : "rgba(30,38,28,0.9)";
         if (Game.HudController) {
           Game.HudController.showToast(

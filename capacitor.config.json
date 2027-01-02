@@ -3,7 +3,9 @@
   "appName": "Chien Truong 3D",
   "webDir": "www",
   "bundledWebRuntime": false,
+  "backgroundColor": "#1c211b",
   "android": {
-    "allowMixedContent": true
+    "allowMixedContent": true,
+    "backgroundColor": "#1c211b"
   }
 }

@@ -18,6 +18,101 @@
     activeCategory: "infantry",
     toastTimer: null,
     uiRefreshTimer: 0,
+    mobileToolsOpen: false,
+    mobileResExpanded: false,
+    mobileInfoMini: false,
+
+    isMobileDevice: function () {
+      return window.innerWidth <= 960 || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    },
+
+    // G9-CP3: Mở chi tiết 1 nhóm HUD trên điện thoại & tự đóng các nhóm HUD khác -> TUYỆT ĐỐI KHÔNG ĐÈ NHAU
+    openMobileHudPanel: function (panelName) {
+      if (!this.isMobileDevice()) return;
+
+      const toolsDrawer = document.getElementById("mobile-tools-drawer");
+      const btnTools = document.getElementById("btn-mobile-tools");
+      const resBar = document.getElementById("resource-bar");
+      const dock = document.getElementById("unit-dock");
+      const btnToggleDock = document.getElementById("btn-toggle-dock");
+      const infoPanel = document.getElementById("unit-info-panel");
+
+      if (panelName !== "tools" && toolsDrawer) {
+        this.mobileToolsOpen = false;
+        toolsDrawer.classList.remove("mobile-expanded");
+        if (btnTools) btnTools.classList.remove("active");
+      }
+      if (panelName !== "resource" && resBar) {
+        this.mobileResExpanded = false;
+        resBar.classList.remove("mobile-expanded");
+        this.updateResourceBar();
+      }
+      if (panelName !== "build" && dock && !dock.classList.contains("collapsed")) {
+        dock.classList.add("collapsed");
+        if (btnToggleDock) btnToggleDock.textContent = "Xây";
+      }
+      if (panelName !== "squad" && Game.SquadManager && Game.SquadManager.setMobileExpanded) {
+        Game.SquadManager.setMobileExpanded(false);
+      }
+      if (panelName !== "info" && infoPanel && !infoPanel.classList.contains("hidden")) {
+        this.setInfoPanelMini(true);
+      }
+    },
+
+    // G9-CP3: Khi chạm/click vào màn hình bản đồ 3D -> ẩn gọn mọi bảng HUD chi tiết về dạng đơn giản
+    collapseMobileHudPanels: function () {
+      if (!this.isMobileDevice()) return;
+      const toolsDrawer = document.getElementById("mobile-tools-drawer");
+      const btnTools = document.getElementById("btn-mobile-tools");
+      const resBar = document.getElementById("resource-bar");
+      const dock = document.getElementById("unit-dock");
+      const btnToggleDock = document.getElementById("btn-toggle-dock");
+
+      if (toolsDrawer && toolsDrawer.classList.contains("mobile-expanded")) {
+        this.mobileToolsOpen = false;
+        toolsDrawer.classList.remove("mobile-expanded");
+        if (btnTools) btnTools.classList.remove("active");
+      }
+      if (resBar && resBar.classList.contains("mobile-expanded")) {
+        this.mobileResExpanded = false;
+        resBar.classList.remove("mobile-expanded");
+        this.updateResourceBar();
+      }
+      if (dock && !dock.classList.contains("collapsed")) {
+        dock.classList.add("collapsed");
+        if (btnToggleDock) btnToggleDock.textContent = "Xây";
+      }
+      if (Game.SquadManager && Game.SquadManager.setMobileExpanded) {
+        Game.SquadManager.setMobileExpanded(false);
+      }
+      this.setInfoPanelMini(true);
+    },
+
+    setInfoPanelMini: function (isMini) {
+      if (!this.isMobileDevice()) return;
+      this.mobileInfoMini = !!isMini;
+      const panel = document.getElementById("unit-info-panel");
+      const btn = document.getElementById("btn-ui-panel-toggle");
+      if (panel) panel.classList.toggle("mobile-mini", this.mobileInfoMini);
+      if (btn) btn.textContent = this.mobileInfoMini ? "▴" : "▾";
+    },
+
+    updateMobilePlaceBar: function (visible, name, isValid, reason) {
+      const bar = document.getElementById("mobile-place-bar");
+      const lbl = document.getElementById("place-bar-name");
+      const btnOk = document.getElementById("btn-place-confirm");
+      if (!bar) return;
+      if (!visible) {
+        bar.classList.add("hidden");
+        return;
+      }
+      bar.classList.remove("hidden");
+      if (lbl) lbl.textContent = isValid ? ("Đặt " + name) : (reason ? reason.slice(0, 24) : "Chỗ này không đặt được");
+      if (btnOk) {
+        btnOk.classList.toggle("invalid", !isValid);
+        btnOk.classList.toggle("active", !!isValid);
+      }
+    },
 
     init: function () {
       const scene = Game.Engine.scene;
@@ -63,7 +158,7 @@
         const btnToggle = document.getElementById("btn-toggle-dock");
         if (dock && !dock.classList.contains("collapsed")) {
           dock.classList.add("collapsed");
-          if (btnToggle) btnToggle.textContent = "Xây dựng";
+          if (btnToggle) btnToggle.textContent = "Xây";
         }
       }
     },
@@ -74,8 +169,9 @@
       const elM = document.getElementById("res-money");
       const elO = document.getElementById("res-oil");
       const elInc = document.getElementById("res-income");
-      if (elM) elM.textContent = eco.getAmount("money") + "/" + eco.getCap("money");
-      if (elO) elO.textContent = eco.getAmount("oil") + "/" + eco.getCap("oil");
+      const compactMobile = this.isMobileDevice() && !this.mobileResExpanded;
+      if (elM) elM.textContent = compactMobile ? String(eco.getAmount("money")) : (eco.getAmount("money") + "/" + eco.getCap("money"));
+      if (elO) elO.textContent = compactMobile ? String(eco.getAmount("oil")) : (eco.getAmount("oil") + "/" + eco.getCap("oil"));
       if (elInc) elInc.textContent = "+" + eco.incomePerSec + "/s";
     },
 
@@ -461,6 +557,81 @@
       const btnSound = document.getElementById("btn-sound");
       const btnNewMatch = document.getElementById("btn-new-match");
       const btnDebugTruck = document.getElementById("btn-debug-truck");
+      // G9-CP3: Sự kiện Mobile Compact / Expanded HUD (Bấm HUD hiện chi tiết, chạm map tự ẩn đơn giản)
+      const btnMobileMenu = document.getElementById("btn-mobile-menu");
+      if (btnMobileMenu) {
+        btnMobileMenu.addEventListener("click", () => {
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          if (Game.MenuController) Game.MenuController.showPauseMenu();
+        });
+      }
+
+      const btnMobileTools = document.getElementById("btn-mobile-tools");
+      const toolsDrawer = document.getElementById("mobile-tools-drawer");
+      if (btnMobileTools && toolsDrawer) {
+        btnMobileTools.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const opening = !toolsDrawer.classList.contains("mobile-expanded");
+          if (opening) {
+            this.openMobileHudPanel("tools");
+            this.mobileToolsOpen = true;
+            toolsDrawer.classList.add("mobile-expanded");
+            btnMobileTools.classList.add("active");
+          } else {
+            this.mobileToolsOpen = false;
+            toolsDrawer.classList.remove("mobile-expanded");
+            btnMobileTools.classList.remove("active");
+          }
+          if (Game.SoundManager && Game.SoundManager.playHudToggle) Game.SoundManager.playHudToggle(opening);
+        });
+      }
+
+      const resBar = document.getElementById("resource-bar");
+      if (resBar) {
+        resBar.addEventListener("click", (e) => {
+          if (!this.isMobileDevice()) return;
+          e.stopPropagation();
+          const opening = !this.mobileResExpanded;
+          if (opening) this.openMobileHudPanel("resource");
+          this.mobileResExpanded = opening;
+          resBar.classList.toggle("mobile-expanded", opening);
+          this.updateResourceBar();
+          if (Game.SoundManager && Game.SoundManager.playHudToggle) Game.SoundManager.playHudToggle(opening);
+        });
+      }
+
+      const uiHeader = document.getElementById("ui-panel-header");
+      if (uiHeader) {
+        uiHeader.addEventListener("click", (e) => {
+          if (!this.isMobileDevice()) return;
+          e.stopPropagation();
+          const opening = this.mobileInfoMini;
+          if (opening) this.openMobileHudPanel("info");
+          this.setInfoPanelMini(!opening);
+          if (Game.SoundManager && Game.SoundManager.playHudToggle) Game.SoundManager.playHudToggle(opening);
+        });
+      }
+
+      const btnPlaceConfirm = document.getElementById("btn-place-confirm");
+      const btnPlaceCancel = document.getElementById("btn-place-cancel");
+      if (btnPlaceConfirm) {
+        btnPlaceConfirm.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (Game.BuildingManager && Game.BuildingManager.placingTypeId) {
+            Game.BuildingManager.confirmPlacement(Game.BuildingManager.ghostPos.x, Game.BuildingManager.ghostPos.z);
+          }
+        });
+      }
+      if (btnPlaceCancel) {
+        btnPlaceCancel.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          if (Game.BuildingManager) Game.BuildingManager.cancelPlacement();
+          if (Game.UnitManager) Game.UnitManager.cancelSpecialModes();
+          this.clearDockSelection();
+        });
+      }
+
       const btnFullscreen = document.getElementById("btn-fullscreen");
       if (btnFullscreen) {
         const syncFsLabel = () => {
@@ -484,6 +655,11 @@
           SimState.boxSelectMode = !SimState.boxSelectMode;
           btnDragMode.textContent = SimState.boxSelectMode ? "Chế độ: Quét chọn" : "Chế độ: Kéo map";
           btnDragMode.classList.toggle("active", SimState.boxSelectMode);
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
+          if (this.isMobileDevice() && SimState.boxSelectMode) {
+            this.collapseMobileHudPanels();
+            this.showToast("Kéo ngón tay để khoanh chọn nhiều quân (sẽ tự về Kéo map sau khi chọn).", false);
+          }
         });
       }
 
@@ -568,10 +744,16 @@
       });
 
       const btnToggleDock = document.getElementById("btn-toggle-dock");
-      btnToggleDock.addEventListener("click", () => {
+      btnToggleDock.addEventListener("click", (e) => {
+        e.stopPropagation();
         const dock = document.getElementById("unit-dock");
+        const willOpen = dock.classList.contains("collapsed");
+        if (willOpen && this.isMobileDevice()) {
+          this.openMobileHudPanel("build");
+        }
         const collapsed = dock.classList.toggle("collapsed");
-        btnToggleDock.textContent = collapsed ? "Mở bảng xây" : "Thu gọn";
+        btnToggleDock.textContent = collapsed ? (this.isMobileDevice() ? "Xây" : "Mở bảng xây") : "Thu gọn";
+        if (Game.SoundManager && Game.SoundManager.playHudToggle) Game.SoundManager.playHudToggle(!collapsed);
       });
 
       document.getElementById("btn-unit-zoom").addEventListener("click", () => Game.UnitManager.zoomToSelected());
@@ -605,6 +787,7 @@
       SimState.paused = !SimState.paused;
       this.btnPause.textContent = SimState.paused ? "Tiếp tục" : "Tạm dừng";
       this.btnPause.classList.toggle("paused", SimState.paused);
+      if (Game.SoundManager && Game.SoundManager.setAmbientActive) Game.SoundManager.setAmbientActive(!SimState.paused);
     },
 
     updateTerrainHover: function (clientX, clientY) {
@@ -650,7 +833,10 @@
     updateClock: function (elapsedSec) {
       const m = Math.floor(elapsedSec / 60);
       const s = Math.floor(elapsedSec % 60);
-      this.elClock.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      const txtClock = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      this.elClock.textContent = txtClock;
+      const mobClock = document.getElementById("mobile-sim-clock");
+      if (mobClock) mobClock.textContent = txtClock;
     },
 
     updateFps: function (fps) {

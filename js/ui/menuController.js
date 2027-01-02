@@ -70,6 +70,7 @@
           this.hideAllOverlays();
           this.inMainMenu = false;
           this.applySelectedMap();
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
           Game.MatchManager.startNewMatch();
           this.setPaused(false);
         });
@@ -110,6 +111,7 @@
       if (btnPauseRestart) {
         btnPauseRestart.addEventListener("click", () => {
           this.hideAllOverlays();
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
           Game.MatchManager.startNewMatch();
           this.setPaused(false);
         });
@@ -124,6 +126,7 @@
       if (btnResultReplay) {
         btnResultReplay.addEventListener("click", () => {
           this.hideAllOverlays();
+          if (Game.SoundManager && Game.SoundManager.playUIClick) Game.SoundManager.playUIClick();
           Game.MatchManager.startNewMatch();
           this.setPaused(false);
         });
@@ -133,12 +136,21 @@
       }
     },
 
+    isNativeApp: function () {
+      return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    },
+
     isFullscreen: function () {
+      if (this.isNativeApp()) return true;
       return !!(document.fullscreenElement || document.webkitFullscreenElement);
     },
 
     requestFullscreenMode: function () {
       try {
+        if (this.isNativeApp()) {
+          if (Game.Engine && Game.Engine.onResize) setTimeout(() => Game.Engine.onResize(), 120);
+          return;
+        }
         const el = document.documentElement;
         if (!this.isFullscreen()) {
           const req = el.requestFullscreen || el.webkitRequestFullscreen;
@@ -186,6 +198,7 @@
       if (btnPause) {
         btnPause.textContent = paused ? "Tiếp tục" : "Tạm dừng";
         btnPause.classList.toggle("paused", paused);
+      if (Game.SoundManager && Game.SoundManager.setAmbientActive) Game.SoundManager.setAmbientActive(!paused);
       }
     },
 

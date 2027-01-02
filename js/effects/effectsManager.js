@@ -274,6 +274,7 @@
         duration: duration,
         onImpact: () => {
           this.spawnPuff(endPos, hitMetal ? "fire" : "dust", hitMetal ? 0.9 : 1.1, 0.28, (Math.random() - 0.5) * 1.2, 1.0, (Math.random() - 0.5) * 1.2);
+          if (hitMetal && Game.SoundManager && Game.SoundManager.playMetalImpact) Game.SoundManager.playMetalImpact();
         }
       });
     },
@@ -551,7 +552,7 @@
         this.spawnPuff(p, "black", (3.4 + Math.random() * 1.8) * scaleMult, 2.4 + Math.random() * 1.2, (Math.random() - 0.5) * 2.6, isAir ? (Math.random() - 0.5) * 2 : 4.2 * scaleMult, (Math.random() - 0.5) * 2.6);
       }
 
-      Game.SoundManager.playExplosion();
+      Game.SoundManager.playExplosion(tier);
     },
 
     spawnAirExplosion: function (pos) {
@@ -697,8 +698,30 @@
       );
     },
 
+    // 8.4 VÒNG PHẢN HỒI CHẠM RA LỆNH 3D TRÊN MẶT ĐẤT (XANH = DI CHUYỂN, ĐỎ = TẤN CÔNG, VÀNG = KHAI THÁC/XÂY) (G9-CP3)
+    spawnOrderPing: function (x, z, colorHex) {
+      const gy = Math.max(Game.MapData.getTerrainHeight(x, z), Game.CONFIG.WATER_LEVEL) + 0.38;
+      const geo = new THREE.RingGeometry(1.1, 2.0, 24);
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex || 0x7be884,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, gy, z);
+      Game.Engine.scene.add(mesh);
+      this.shockwaves.push({ mesh: mesh, age: 0, life: 0.55, maxRadius: 3.4 });
+    },
+
     // 8.5 HIỆU ỨNG CÔNG BINH LÀM VIỆC (TIA HÀN CÔNG TRƯỜNG / HƠI DẦU KHI KHAI THÁC) (G9-CP2)
     spawnWorkEffect: function (pos, isWelding) {
+      if (Game.SoundManager) {
+        if (isWelding && Game.SoundManager.playWeldingSpark) Game.SoundManager.playWeldingSpark();
+        else if (!isWelding && Game.SoundManager.playOilPump) Game.SoundManager.playOilPump();
+      }
       if (Game.SimState && Game.SimState.qualityLevel === "low") return;
       const scene = Game.Engine.scene;
       if (isWelding) {
@@ -737,6 +760,7 @@
       if (!building) return;
       const pos = new THREE.Vector3(building.x, building.y || 0, building.z);
       this.spawnLayeredExplosion(pos, "large", false);
+      if (Game.SoundManager && Game.SoundManager.playBuildingCollapse) Game.SoundManager.playBuildingCollapse();
       this.spawnDebrisBurst(pos, 10, 14, 0x7a7060);
 
       for (let i = 0; i < 8; i++) {

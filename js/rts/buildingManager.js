@@ -80,7 +80,18 @@
       this.ghostGroup.visible = false;
       Game.Engine.scene.add(this.ghostGroup);
 
-      Game.HudController.showToast("Click trái để đặt " + spec.name + " (Chuột phải / ESC để hủy).", false);
+      const isMobile = Game.HudController && Game.HudController.isMobileDevice && Game.HudController.isMobileDevice();
+      if (isMobile && Game.CameraController) {
+        // Trên điện thoại: hiện ngay bóng xem trước ở giữa màn hình + thanh Xác nhận / Hủy & tự thu gọn bảng Xây dựng
+        this.updatePreview(Game.CameraController.target.x, Game.CameraController.target.z);
+        if (Game.HudController.collapseMobileHudPanels) Game.HudController.collapseMobileHudPanels();
+        if (Game.HudController.updateMobilePlaceBar) {
+          Game.HudController.updateMobilePlaceBar(true, spec.name, this.ghostIsValid);
+        }
+        Game.HudController.showToast("Chạm / kéo để chọn chỗ đặt " + spec.name + ", rồi bấm Đặt xây.", false);
+      } else {
+        Game.HudController.showToast("Click trái để đặt " + spec.name + " (Chuột phải / ESC để hủy).", false);
+      }
     },
 
     cancelPlacement: function () {
@@ -91,6 +102,9 @@
       }
       if (Game.Engine && Game.Engine.canvas) {
         Game.Engine.canvas.classList.remove("placing");
+      }
+      if (Game.HudController && Game.HudController.updateMobilePlaceBar) {
+        Game.HudController.updateMobilePlaceBar(false, "", false);
       }
     },
 
@@ -209,6 +223,10 @@
       this.ghostGroup.traverse(child => {
         if (child.isMesh) child.material = mat;
       });
+      if (Game.HudController && Game.HudController.updateMobilePlaceBar && Game.HudController.isMobileDevice && Game.HudController.isMobileDevice()) {
+        const sp = Game.getBuildingSpec(this.placingTypeId);
+        Game.HudController.updateMobilePlaceBar(true, sp ? sp.name : "", check.ok, check.reason);
+      }
     },
 
     // Đặt công trình mới (tiêu tốn Tiền & Vật liệu, tạo công trường và điều Công binh thi công)
@@ -239,7 +257,7 @@
 
       // Tự động điều Công binh đang chọn (hoặc Công binh rảnh gần nhất) đến thi công
       const assigned = this.dispatchEngineersToBuild(building);
-      Game.SoundManager.playPlace("ground");
+      if (Game.SoundManager.playBuildStart) Game.SoundManager.playBuildStart(); else Game.SoundManager.playPlace("ground");
 
       if (assigned > 0) {
         Game.HudController.showToast("Đã đặt " + spec.name + " — Điều " + assigned + " Công binh đến thi công.", false);
@@ -597,7 +615,7 @@
         structure.trainTimer = unitSpec.trainTime || 8;
       }
 
-      Game.SoundManager.playPlace("infantry");
+      if (Game.SoundManager.playRecruitStart) Game.SoundManager.playRecruitStart(); else Game.SoundManager.playPlace("infantry");
       Game.HudController.showToast("Đang tuyển: " + unitSpec.name + " (Hàng đợi: " + structure.queue.length + ")", false);
       return true;
     },
@@ -668,7 +686,7 @@
           }
         }
         if (spawned) {
-          Game.SoundManager.playPlace(spawned.spec.cat);
+          if (Game.SoundManager.playRecruitReady) Game.SoundManager.playRecruitReady(); else Game.SoundManager.playPlace(spawned.spec.cat);
           Game.HudController.showToast("Tuyển quân hoàn tất: " + spawned.spec.name + "!", false);
         }
         if (structure.queue.length > 0) {
@@ -773,7 +791,7 @@
 
           // Giải phóng Công binh sau khi xây xong
           builders.forEach(eng => this.cancelEngineerBuildTask(eng));
-          Game.SoundManager.playPlace("air");
+          if (Game.SoundManager.playBuildComplete) Game.SoundManager.playBuildComplete(); else Game.SoundManager.playPlace("air");
           Game.HudController.showToast("Hoàn thành xây dựng: " + b.name + "!", false);
         }
       }

@@ -14,6 +14,7 @@
     lastY: 0,
     keys: {},
     touchPinchDist: 0,
+    lastTouchTime: 0,
 
     init: function () {
       const CONFIG = Game.CONFIG;
@@ -27,6 +28,7 @@
 
       // Chuột PC: Kéo bản đồ bằng chuột trái (khi ở chế độ Kéo map) hoặc chuột phải/giữa
       canvas.addEventListener("mousedown", (e) => {
+        if (performance.now() - this.lastTouchTime < 600) return;
         const isBoxMode = Game.SimState.boxSelectMode || e.shiftKey;
         const isPlacing = (Game.UnitManager && (Game.UnitManager.placingTypeId || Game.UnitManager.assignRouteMode)) ||
                           (Game.BuildingManager && Game.BuildingManager.placingTypeId);
@@ -72,6 +74,7 @@
       // - 1 ngón kéo: Di chuyển màn hình mượt (khi không ở chế độ Quét chọn)
       // - 2 ngón: Chụm/mở để Zoom + kéo bản đồ
       canvas.addEventListener("touchstart", (e) => {
+        this.lastTouchTime = performance.now();
         const isBoxMode = Game.SimState.boxSelectMode;
         const isPlacing = (Game.UnitManager && (Game.UnitManager.placingTypeId || Game.UnitManager.assignRouteMode)) ||
                           (Game.BuildingManager && Game.BuildingManager.placingTypeId);
@@ -125,7 +128,12 @@
       }, { passive: false });
 
       canvas.addEventListener("touchend", (e) => {
+        this.lastTouchTime = performance.now();
         if (e.touches.length === 0) {
+          this.touchMode = null;
+          this.touchPinchDist = 0;
+        } else if (e.touches.length === 1 && this.touchMode === "pinch") {
+          // Chống giật camera khi nhấc 1 ngón ra khỏi thao tác zoom 2 ngón
           this.touchMode = null;
           this.touchPinchDist = 0;
         }

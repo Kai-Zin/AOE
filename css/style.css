@@ -1385,3 +1385,345 @@ html, body {
     max-height: calc(100dvh - 108px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 }
+
+/* ==================== G9-CP3: MOBILE COMPACT / EXPANDED HUD (KHÔNG ĐÈ NHAU, CHẠM MAP TỰ ẨN GỌN) ==================== */
+.mobile-top-right,
+.mobile-place-bar,
+.ui-mini-btn {
+  display: none;
+}
+
+.mobile-tools-drawer {
+  display: contents;
+}
+
+.ui-header-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mobile-place-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  padding: 5px 8px;
+  gap: 6px;
+  align-items: center;
+  z-index: 45;
+  border-color: rgba(162, 214, 128, 0.65);
+}
+
+.mobile-place-bar:not(.hidden) {
+  display: flex;
+}
+
+.place-bar-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #edf4e4;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+#btn-place-confirm.invalid {
+  background: rgba(88, 60, 56, 0.8);
+  border-color: rgba(210, 102, 88, 0.6);
+  color: #f0beb8;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  /* 1. THANH TRÊN CÙNG: 2 viên thuốc siêu gọn ở 2 góc, KHÔNG BAO GIỜ tràn mép phải */
+  .top-bar {
+    top: max(4px, env(safe-area-inset-top)) !important;
+    left: max(6px, env(safe-area-inset-left)) !important;
+    right: max(6px, env(safe-area-inset-right)) !important;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  /* Góc trên trái: Tài nguyên dạng đơn giản (chỉ hiện số), bấm vào mới bung chi tiết */
+  .resource-bar {
+    padding: 4px 8px;
+    gap: 8px;
+    cursor: pointer;
+    max-width: calc(56dvw - env(safe-area-inset-left));
+    overflow: hidden;
+  }
+
+  .resource-bar .res-label {
+    display: none;
+  }
+
+  .resource-bar.mobile-expanded {
+    max-width: calc(92dvw - env(safe-area-inset-left) - env(safe-area-inset-right));
+    flex-wrap: wrap;
+    background: rgba(20, 26, 19, 0.94);
+    border-color: #a6c982;
+    z-index: 42;
+  }
+
+  .resource-bar.mobile-expanded .res-label {
+    display: inline;
+  }
+
+  /* Góc trên phải: Viên thuốc siêu gọn [00:27 | Menu | ⚙] */
+  .mobile-top-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    margin-left: auto;
+  }
+
+  #mobile-sim-clock {
+    font-size: 11px;
+    min-width: 38px;
+    padding-right: 4px;
+  }
+
+  /* Ngăn kéo công cụ xổ xuống gọn gàng dưới góc trên phải khi bấm ⚙ */
+  .mobile-tools-drawer {
+    display: none;
+    position: fixed;
+    top: calc(38px + env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    width: 224px;
+    background: rgba(20, 26, 19, 0.95);
+    border: 1px solid rgba(164, 194, 134, 0.55);
+    border-radius: 8px;
+    padding: 7px;
+    z-index: 44;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);
+    pointer-events: auto;
+  }
+
+  .mobile-tools-drawer.mobile-expanded {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mobile-tools-drawer .time-controls,
+  .mobile-tools-drawer .right-tools {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+
+  .mobile-tools-drawer .sim-clock,
+  .mobile-tools-drawer #btn-open-menu {
+    display: none !important;
+  }
+
+  .mobile-tools-drawer #btn-sound,
+  .mobile-tools-drawer #btn-tactical,
+  .mobile-tools-drawer #btn-quality,
+  .mobile-tools-drawer #btn-new-match {
+    display: inline-flex !important;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .mobile-tools-drawer .hud-btn {
+    width: 100%;
+    padding: 6px 6px;
+    font-size: 10.5px;
+    min-height: 28px;
+    text-align: center;
+  }
+
+  /* 2. GÓC DƯỚI TRÁI: Minimap gọn đẹp */
+  .minimap-container {
+    left: max(6px, env(safe-area-inset-left)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    padding: 3px;
+    z-index: 30;
+  }
+
+  #minimap-canvas {
+    width: 86px !important;
+    height: 86px !important;
+  }
+
+  /* 3. CẠNH PHẢI MINIMAP: Nút Xây dựng DUY NHẤT khi thu gọn (xóa hoàn toàn 2 nút thừa cạnh nhau) */
+  .unit-dock.collapsed {
+    left: calc(100px + env(safe-area-inset-left)) !important;
+    right: auto !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    padding: 3px 4px;
+    width: auto;
+    max-width: none;
+    z-index: 31;
+  }
+
+  .unit-dock.collapsed .dock-tabs,
+  .unit-dock.collapsed .unit-count-badge,
+  .unit-dock.collapsed #btn-cancel-place {
+    display: none !important;
+  }
+
+  .unit-dock.collapsed #btn-toggle-dock {
+    background: #5c7840;
+    border-color: #a6cb7f;
+    color: #ffffff;
+    font-weight: 700;
+    padding: 6px 12px;
+    min-height: 30px;
+    font-size: 11px;
+  }
+
+  /* Khi mở chi tiết Xây dựng: bật nổi phía trên thanh đáy, KHÔNG đè Minimap hay Nhóm quân */
+  .unit-dock:not(.collapsed) {
+    left: calc(100px + env(safe-area-inset-left)) !important;
+    right: max(6px, env(safe-area-inset-right)) !important;
+    bottom: calc(44px + env(safe-area-inset-bottom)) !important;
+    max-width: calc(100dvw - 110px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    background: rgba(20, 26, 19, 0.95);
+    border-color: rgba(164, 194, 134, 0.55);
+    padding: 5px 6px;
+    z-index: 38;
+  }
+
+  /* 4. GÓC DƯỚI PHẢI: Thanh Nhóm quân dạng đơn giản [⚔ Quân (N)] (+ [✕] khi đang chọn), bấm vào mới bung chi tiết */
+  .squad-bar {
+    top: auto !important;
+    left: auto !important;
+    right: max(6px, env(safe-area-inset-right)) !important;
+    bottom: max(6px, env(safe-area-inset-bottom)) !important;
+    padding: 3px 4px;
+    gap: 4px;
+    z-index: 32;
+    max-width: calc(100dvw - 180px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+
+  .squad-bar:not(.mobile-expanded) .auto-group-btn {
+    display: none !important;
+  }
+
+  .squad-bar:not(.mobile-expanded) .clear-sel-btn:not(.has-sel) {
+    display: none !important;
+  }
+
+  .squad-bar.mobile-expanded {
+    max-width: calc(100dvw - 106px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    background: rgba(20, 26, 19, 0.95);
+    border-color: rgba(164, 194, 134, 0.55);
+    padding: 4px 6px;
+    z-index: 39;
+  }
+
+  .squad-toggle-btn {
+    background: #4e663b !important;
+    border-color: #9ec479 !important;
+    color: #f4faeb !important;
+    padding: 6px 10px !important;
+    min-height: 30px !important;
+    font-size: 11px !important;
+  }
+
+  .squad-toggle-btn.has-active-sel {
+    background: #6c8f47 !important;
+    border-color: #cdf29f !important;
+  }
+
+  /* 5. BẢNG THÔNG TIN ĐƠN VỊ / CÔNG TRÌNH: tự thu thành 1 dòng gọn khi chạm map, bấm header để mở chi tiết */
+  .ui-mini-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 6px !important;
+    min-height: 20px !important;
+    font-size: 11px !important;
+  }
+
+  .unit-info-panel {
+    right: max(6px, env(safe-area-inset-right));
+    top: calc(38px + env(safe-area-inset-top));
+    width: 214px;
+    max-height: calc(100dvh - 102px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 6px 8px;
+    z-index: 35;
+  }
+
+  .unit-info-panel #ui-panel-header {
+    cursor: pointer;
+  }
+
+  .unit-info-panel.mobile-mini {
+    width: auto;
+    min-width: 152px;
+    max-width: 214px;
+    padding: 4px 7px;
+  }
+
+  .unit-info-panel.mobile-mini #ui-panel-header {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+
+  .unit-info-panel.mobile-mini .ui-panel-body {
+    display: none !important;
+  }
+}
+
+/* ==================== G9-CP3.1: TRÀN VIỀN TUYỆT ĐỐI 4 CẠNH (EDGE-TO-EDGE & CAMERA CUTOUT) ==================== */
+html, body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #1c211b;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  /* Đảm bảo HUD không dính sát lỗ camera nốt ruồi khi màn hình tràn viền hoàn toàn */
+  .top-bar {
+    top: max(6px, env(safe-area-inset-top)) !important;
+    left: max(10px, env(safe-area-inset-left)) !important;
+    right: max(10px, env(safe-area-inset-right)) !important;
+  }
+
+  .minimap-container {
+    left: max(10px, env(safe-area-inset-left)) !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .unit-dock.collapsed {
+    left: calc(104px + env(safe-area-inset-left)) !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .unit-dock:not(.collapsed) {
+    left: calc(104px + env(safe-area-inset-left)) !important;
+    right: max(10px, env(safe-area-inset-right)) !important;
+    bottom: calc(46px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .squad-bar {
+    right: max(10px, env(safe-area-inset-right)) !important;
+    bottom: max(8px, env(safe-area-inset-bottom)) !important;
+  }
+}

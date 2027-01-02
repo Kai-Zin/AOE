@@ -13,6 +13,7 @@
     activeGroupIds: {},
     container: null,
     refreshTimer: 0,
+    mobileExpanded: false,
 
     init: function () {
       this.activeGroupIds = {};
@@ -21,8 +22,16 @@
       this.bindKeyboard();
     },
 
+    setMobileExpanded: function (expanded) {
+      this.mobileExpanded = !!expanded;
+      if (this.container) {
+        this.container.classList.toggle("mobile-expanded", this.mobileExpanded);
+      }
+    },
+
     reset: function () {
       this.activeGroupIds = {};
+      this.setMobileExpanded(false);
       this.renderBar();
     },
 
@@ -126,7 +135,7 @@
         this.activeGroupIds[groupId] = true;
       }
 
-      Game.UnitManager.setSelection(nextSel, null, null, null);
+      Game.UnitManager.setSelection(nextSel, null, null, null, !isCurrentlyActive);
       this.renderBar();
     },
 
@@ -142,6 +151,30 @@
     renderBar: function () {
       if (!this.container) return;
       this.container.innerHTML = "";
+      const isMobile = Game.HudController && Game.HudController.isMobileDevice && Game.HudController.isMobileDevice();
+      const hasSel = Game.UnitManager && Game.UnitManager.selectedUnits && Game.UnitManager.selectedUnits.length > 0;
+
+      if (isMobile) {
+        let totalCombat = 0;
+        for (let k = 0; k < this.GROUPS.length; k++) {
+          totalCombat += this.getUnitsInGroup(this.GROUPS[k].id).length;
+        }
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "squad-btn squad-toggle-btn" + (hasSel ? " has-active-sel" : "");
+        toggleBtn.textContent = this.mobileExpanded ? "Thu gọn ▾" : ("Quân (" + totalCombat + ")");
+        toggleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const opening = !this.mobileExpanded;
+          if (opening && Game.HudController && Game.HudController.openMobileHudPanel) {
+            Game.HudController.openMobileHudPanel("squad");
+          }
+          this.setMobileExpanded(opening);
+          if (Game.SoundManager && Game.SoundManager.playHudToggle) Game.SoundManager.playHudToggle(opening);
+          this.renderBar();
+        });
+        this.container.appendChild(toggleBtn);
+      }
 
       for (let i = 0; i < this.GROUPS.length; i++) {
         const g = this.GROUPS[i];
@@ -183,12 +216,11 @@
       }
 
       // Nút HỦY CHỌN (G6.8): chỉ bỏ chọn toàn bộ đơn vị/nhóm, không hủy lệnh di chuyển hay chiến đấu
-      const hasSel = Game.UnitManager && Game.UnitManager.selectedUnits && Game.UnitManager.selectedUnits.length > 0;
       const btnClear = document.createElement("button");
       btnClear.type = "button";
       btnClear.id = "btn-clear-selection";
       btnClear.className = "squad-btn clear-sel-btn" + (hasSel ? " has-sel" : "");
-      btnClear.textContent = "Hủy chọn";
+      btnClear.textContent = (isMobile && !this.mobileExpanded && hasSel) ? ("✕ (" + Game.UnitManager.selectedUnits.length + ")") : "Hủy chọn";
       btnClear.title = "Bỏ chọn toàn bộ đơn vị & nhóm quân (không dừng di chuyển/chiến đấu)";
       btnClear.addEventListener("click", (e) => {
         e.stopPropagation();

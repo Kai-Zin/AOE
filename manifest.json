@@ -3,8 +3,8 @@
   "short_name": "Chiến Trường 3D",
   "description": "Game mô phỏng chiến thuật 3D chạy trên trình duyệt",
   "start_url": "./index.html",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#1c211b",
-  "theme_color": "#4e633c"
+  "theme_color": "#1c211b"
 }

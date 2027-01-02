@@ -60,6 +60,7 @@
       this.addResource("oil", oilAmount);
       const moneyBonus = oilAmount * (Game.CONFIG.ECONOMY.OIL_TO_MONEY_BONUS || 1.5);
       this.addResource("money", moneyBonus);
+      if (Game.SoundManager && Game.SoundManager.playOilDelivered) Game.SoundManager.playOilDelivered();
     },
 
     addStorageBonus: function (bonus) {
